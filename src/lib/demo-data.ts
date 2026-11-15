@@ -1006,12 +1006,18 @@ export function buildDemoData(): DashboardData {
       for (const [entName, entType, lgaName] of m.entities) {
         const lga = lgaByName.get(lgaName);
         if (!lga) throw new Error(`Unknown LGA in demo data: ${lgaName}`);
+        // Sample data only: approximate town centres, so the facility map has something to show.
+        const demoPoint = (
+          { "Umuahia North": [5.533, 7.483], "Aba South": [5.117, 7.367] } as Record<string, [number, number]>
+        )[lgaName];
         const entity: Entity = {
           id: `ent-${slugify(entName)}`,
           mda_id: mdaId,
           lga_id: lga.id,
           name: entName,
           entity_type: entType,
+          latitude: demoPoint?.[0] ?? null,
+          longitude: demoPoint?.[1] ?? null,
         };
         entities.push(entity);
         sectorEntities.push(entity);

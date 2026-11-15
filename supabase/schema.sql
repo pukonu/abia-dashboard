@@ -42,6 +42,11 @@ create table if not exists entities (
   name        text not null,
   entity_type text,            -- e.g. 'Hospital', 'School', 'Police Division'
   description text,
+  latitude    double precision check (latitude is null or latitude between -90 and 90),
+  longitude   double precision check (longitude is null or longitude between -180 and 180),
+  gps_accuracy_m  double precision,   -- phone-captured positions only
+  gps_captured_at timestamptz,
+  gps_captured_by text,
   created_at  timestamptz not null default now(),
   unique (mda_id, name)
 );

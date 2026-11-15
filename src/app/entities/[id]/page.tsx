@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import type { Slide, SlideOption } from "@/components/entity-presentation";
 import { EntityPresentation } from "@/components/entity-presentation";
+import { FacilityMap } from "@/components/facility-map";
 import { formatIndicatorMetric, IndicatorResultLine } from "@/components/indicator-result-line";
 import { BenchmarkLine, DeltaTag, ScoreBadge, ScoreBar, ScoreRing } from "@/components/score";
 import { Crumbs, EmptyState, PageHeader, SectionTitle } from "@/components/ui";
@@ -223,6 +224,8 @@ export default async function EntityPage({
           </div>
         )}
       </section>
+
+      <FacilityMap entity={entity} />
 
       <SectionTitle hint={latestPeriod ? `Latest readings · ${latestPeriod}` : undefined}>
         Assessment by domain

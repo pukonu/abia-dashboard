@@ -157,6 +157,20 @@ export const DATASETS: DatasetSpec[] = [
       { name: "lga_id", label: "LGA", type: "select", required: true, optionsFrom: "lgas" },
       { name: "name", label: "Name", type: "text", required: true, placeholder: "e.g. Aba General Hospital" },
       { name: "entity_type", label: "Type", type: "text", placeholder: "e.g. General Hospital" },
+      {
+        name: "latitude",
+        label: "Latitude",
+        type: "number",
+        placeholder: "e.g. 5.5330",
+        help: "Decimal degrees. Abia State lies between about 4.7 and 6.2. Leave blank if unknown.",
+      },
+      {
+        name: "longitude",
+        label: "Longitude",
+        type: "number",
+        placeholder: "e.g. 7.4830",
+        help: "Decimal degrees. Abia State lies between about 7.0 and 8.0. A map shows once both are filled in.",
+      },
       { name: "description", label: "Description", type: "textarea" },
     ],
     list: (d) =>

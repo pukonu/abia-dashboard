@@ -49,6 +49,13 @@ export interface Entity {
   lga_id: string;
   name: string;
   entity_type: string;
+  /** Map position in decimal degrees. Both are null or absent until one is recorded. */
+  latitude?: number | null;
+  longitude?: number | null;
+  /** Phone-captured positions only. */
+  gps_accuracy_m?: number | null;
+  gps_captured_at?: string | null;
+  gps_captured_by?: string | null;
 }
 
 export interface ThematicArea {

@@ -196,6 +196,13 @@ model Entity {
   name        String
   entityType  String?  @map("entity_type")
   description String?
+  /// Map position in decimal degrees (WGS84). Null until one is recorded (migration 19).
+  latitude      Float?
+  longitude     Float?
+  /// Phone-captured positions only: accuracy in metres, when and by whom.
+  gpsAccuracyM  Float?    @map("gps_accuracy_m")
+  gpsCapturedAt DateTime? @map("gps_captured_at") @db.Timestamptz
+  gpsCapturedBy String?   @map("gps_captured_by")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
   mda         Mda      @relation(fields: [mdaId], references: [id], onDelete: Cascade)
   lga         Lga      @relation(fields: [lgaId], references: [id], onDelete: Restrict)

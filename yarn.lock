@@ -2345,6 +2345,7 @@ __metadata:
     eslint: "npm:^9"
     eslint-config-next: "npm:16.2.10"
     exceljs: "npm:^4.4.0"
+    ground-js: "npm:0.1.0-alpha.1"
     lightningcss-linux-x64-gnu: "npm:^1.32.0"
     lucide-react: "npm:^1.23.0"
     next: "npm:16.2.10"
@@ -4642,6 +4643,18 @@ __metadata:
   version: 1.1.1
   resolution: "graphmatch@npm:1.1.1"
   checksum: 10c0/98570352e8e62f5e18e397fb9a1ca90a31f18c46240529d5f9ee0020efa3642857337643ae731bd2667957821956dc315badc98243db284d7e5c76aedcf49b4d
+  languageName: node
+  linkType: hard
+
+"ground-js@npm:0.1.0-alpha.1":
+  version: 0.1.0-alpha.1
+  resolution: "ground-js@npm:0.1.0-alpha.1"
+  peerDependencies:
+    react: ">=18"
+  peerDependenciesMeta:
+    react:
+      optional: true
+  checksum: 10c0/7591aaf327caa8b4f9dd99fafcdc24788a01c70245bc19517e73322c02d9f91f2ff078076adbe6bdb49b55b01d8d770b3767d6e360e2447c97b07e3218f74223
   languageName: node
   linkType: hard
 
