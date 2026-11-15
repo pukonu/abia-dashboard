@@ -16,7 +16,10 @@ const FACILITY_TILES = {
   format: "vector" as const,
   maxNativeZoom: 14,
   cache: true,
-  attribution: [{ text: "© OpenStreetMap contributors", href: "https://www.openstreetmap.org/copyright" }],
+  attribution: [
+    { text: "ground.js", flag: "nigeria" as const },
+    { text: "© OpenStreetMap contributors", href: "https://www.openstreetmap.org/copyright" },
+  ],
 };
 
 /** The facility's position, or null when it has none (or an unusable one). */
