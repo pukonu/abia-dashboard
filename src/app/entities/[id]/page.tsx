@@ -7,6 +7,7 @@ import { BenchmarkLine, DeltaTag, ScoreBadge, ScoreBar, ScoreRing } from "@/comp
 import { Crumbs, EmptyState, PageHeader, SectionTitle } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
 import type { IndicatorComputed } from "@/lib/scoring";
+import { propertiesForType } from "@/lib/manage-config";
 import { computeDashboard, delta, fmt, scoreValue } from "@/lib/scoring";
 import Link from "next/link";
 
@@ -177,6 +178,24 @@ export default async function EntityPage({
     }
   }
 
+  const facilityType = data.facilityTypes.find((t) => t.id === entity.facility_type_id) ?? null;
+  const propertyValues = entity.properties ?? {};
+  const facilityDetails = facilityType
+    ? propertiesForType(data.facilityProperties, facilityType)
+        .filter((p) => propertyValues[p.key] != null && propertyValues[p.key] !== "")
+        .map((p) => ({
+          label: p.label,
+          value:
+            p.kind === "yes_no"
+              ? propertyValues[p.key]
+                ? "Yes"
+                : "No"
+              : p.kind === "number"
+                ? Number(propertyValues[p.key]).toLocaleString("en-NG")
+                : String(propertyValues[p.key]),
+        }))
+    : [];
+
   return (
     <>
       <Crumbs
@@ -187,7 +206,7 @@ export default async function EntityPage({
         ]}
       />
       <PageHeader
-        eyebrow={entity.entity_type}
+        eyebrow={facilityType?.name ?? entity.entity_type}
         title={entity.name}
         subtitle={`Run by ${ec.mda.name} · Located in ${ec.lga.name} LGA (${ec.lga.zone})`}
         actions={<EntityPresentation slides={slides} />}
@@ -224,6 +243,20 @@ export default async function EntityPage({
           </div>
         )}
       </section>
+
+      {facilityDetails.length > 0 && (
+        <section className="card card-pad">
+          <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">Facility details</h2>
+          <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+            {facilityDetails.map((d) => (
+              <div key={d.label}>
+                <dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">{d.label}</dt>
+                <dd className="mt-0.5 text-sm text-zinc-900 dark:text-zinc-100">{d.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
 
       <FacilityMap entity={entity} />
 

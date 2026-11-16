@@ -1,4 +1,6 @@
-import type { FieldSpec } from "@/lib/manage-config";
+import FacilityTypeField from "@/components/manage/FacilityTypeField";
+import GpsField from "@/components/manage/GpsField";
+import type { FacilityFormContext, FieldSpec } from "@/lib/manage-config";
 
 export const inputClass =
   "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-200/80 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-500 dark:focus:ring-zinc-800/80";
@@ -22,12 +24,25 @@ export function FormField({
   field,
   options,
   defaultValue,
+  values,
+  facility,
 }: {
   field: FieldSpec;
   options?: Array<{ value: string; label: string }>;
   defaultValue?: string;
+  /** the whole record, for fields that span several columns (gps, facility) */
+  values?: Record<string, unknown>;
+  /** facility types and properties, for the `facility` field */
+  facility?: FacilityFormContext;
 }) {
   const opts = options ?? field.options ?? [];
+  if (field.type === "gps") {
+    return <GpsField values={values} inputClass={inputClass} />;
+  }
+  if (field.type === "facility") {
+    if (!facility) return null;
+    return <FacilityTypeField context={facility} values={values} inputClass={inputClass} />;
+  }
   if (field.type === "checkbox") {
     const checked =
       defaultValue === undefined
@@ -59,10 +74,10 @@ export function FormField({
   return (
     <label className="block">
       <FieldLabel label={field.label} required={field.required} help={field.help} />
-      {field.type === "textarea" ? (
+      {field.type === "textarea" || field.type === "options" ? (
         <textarea
           name={field.name}
-          rows={2}
+          rows={field.type === "options" ? 4 : 2}
           required={field.required}
           placeholder={field.placeholder}
           defaultValue={defaultValue}
@@ -85,15 +100,25 @@ export function FormField({
           ))}
         </select>
       ) : (
-        <input
-          type={field.type === "number" ? "number" : "text"}
-          step={field.type === "number" ? "any" : undefined}
-          name={field.name}
-          required={field.required}
-          placeholder={field.placeholder}
-          defaultValue={defaultValue}
-          className={inputClass}
-        />
+        <>
+          <input
+            type={field.type === "number" ? "number" : "text"}
+            step={field.type === "number" ? "any" : undefined}
+            name={field.name}
+            required={field.required}
+            placeholder={field.placeholder}
+            defaultValue={defaultValue}
+            list={field.suggestions?.length ? `${field.name}-suggestions` : undefined}
+            className={inputClass}
+          />
+          {field.suggestions?.length ? (
+            <datalist id={`${field.name}-suggestions`}>
+              {field.suggestions.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          ) : null}
+        </>
       )}
     </label>
   );

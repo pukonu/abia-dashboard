@@ -37,6 +37,12 @@ export interface WizardIndicator {
   unit: string;
   /** where values are captured: statewide, per LGA or per facility */
   collectedAt: CollectedAt;
+  /**
+   * MDA accountable for the indicator. A facility indicator with one is asked
+   * only of that MDA's facilities (e.g. PHC questions only for PHCs), matching
+   * the facilities its roll-up expects.
+   */
+  responsibleMdaId: string | null;
   /** LGA/facility indicators that roll up can take a statewide override */
   rollsUp: boolean;
   /** e.g. "Rolled up (average) from facility records" */
@@ -201,7 +207,9 @@ export default function ResultWizard({
   const grid = useMemo(() => {
     if (sectorId == null || entityId == null || targetLevel == null) return [];
     const belongs = (i: WizardIndicator) =>
-      i.collectedAt === targetLevel || (targetLevel === "state" && i.rollsUp);
+      (i.collectedAt === targetLevel &&
+        !(targetLevel === "facility" && i.responsibleMdaId && entity && entity.mdaId !== i.responsibleMdaId)) ||
+      (targetLevel === "state" && i.rollsUp);
     const sectorThematicIds = new Set(thematicAreas.filter((t) => t.sectorId === sectorId).map((t) => t.id));
     const thematicById = new Map(thematicAreas.map((t) => [t.id, t]));
 
@@ -219,7 +227,7 @@ export default function ResultWizard({
           ),
       }))
       .filter((g) => g.indicators.length > 0);
-  }, [domains, indicators, thematicAreas, sectorId, entityId, targetLevel]);
+  }, [domains, indicators, thematicAreas, sectorId, entityId, targetLevel, entity]);
 
   const gridIndicatorCount = grid.reduce((n, g) => n + g.indicators.length, 0);
 

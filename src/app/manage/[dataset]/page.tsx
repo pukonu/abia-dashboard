@@ -6,6 +6,7 @@ import StatCard from "@/components/manage/StatCard";
 import { CardList, Crumbs, EmptyState, PageHeader, RowLink, Tabs } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
 import {
+  facilityFormContext,
   getDataset,
   optionsByField,
   singularLabel,
@@ -48,6 +49,7 @@ export default async function DatasetPage({
             action={create}
             fields={spec.fields}
             optionsByField={fieldOpts}
+            facility={spec.fields.some((f) => f.type === "facility") ? facilityFormContext(data) : undefined}
             backTo={`/manage/${spec.slug}?tab=records`}
             disabled={!live}
             wide

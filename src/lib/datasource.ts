@@ -7,6 +7,8 @@ import type {
   CustomDashboard,
   DashboardData,
   DashboardWidget,
+  FacilityProperty,
+  FacilityType,
   Indicator,
   Result,
   ResultEvidence,
@@ -92,6 +94,38 @@ async function loadSectorFacts(supabase: SupabaseClient): Promise<SectorFact[]> 
   }));
 }
 
+/** Facility types and properties (migration 21); empty until it is applied. */
+async function loadFacilityDefinitions(
+  supabase: SupabaseClient
+): Promise<{ facilityTypes: FacilityType[]; facilityProperties: FacilityProperty[] }> {
+  const [types, props] = await Promise.all([
+    supabase.from("facility_types").select("*").order("sort_order"),
+    supabase.from("facility_properties").select("*").order("sort_order"),
+  ]);
+  for (const res of [types, props]) {
+    if (res.error) {
+      if (isMissingTableError(res.error.message)) return { facilityTypes: [], facilityProperties: [] };
+      throw new Error(`Supabase query failed for facility definitions: ${res.error.message}`);
+    }
+  }
+  return {
+    facilityTypes: (types.data ?? []).map((t) => ({
+      ...t,
+      description: t.description ?? null,
+      sort_order: Number(t.sort_order ?? 0),
+    })),
+    facilityProperties: (props.data ?? []).map((p) => ({
+      ...p,
+      facility_type_id: p.facility_type_id ?? null,
+      options: Array.isArray(p.options) ? p.options.map(String) : [],
+      help: p.help ?? null,
+      is_required: Boolean(p.is_required),
+      is_breakdown: Boolean(p.is_breakdown),
+      sort_order: Number(p.sort_order ?? 0),
+    })),
+  };
+}
+
 /**
  * Loads the full dashboard snapshot for the active data mode.
  *
@@ -130,6 +164,7 @@ export async function loadDashboardData(opts?: { forceLive?: boolean }): Promise
     ]);
     const customDashboards = await loadCustomDashboards(supabase);
     const sectorFacts = await loadSectorFacts(supabase);
+    const facilityDefinitions = await loadFacilityDefinitions(supabase);
 
     const tables = { sectors, lgas, mdas, entities, thematicAreas, domains, indicators, timePeriods, results, evidence };
     for (const [name, res] of Object.entries(tables)) {
@@ -169,6 +204,7 @@ export async function loadDashboardData(opts?: { forceLive?: boolean }): Promise
         weight: Number(i.weight ?? 1),
         frequency: i.frequency ?? "monthly",
         is_published: i.is_published !== false,
+        featured_rank: i.featured_rank == null ? null : Number(i.featured_rank),
         ...normalizeCollectionFields(i as unknown as Record<string, unknown>),
       })),
       timePeriods: timePeriods.data ?? [],
@@ -186,6 +222,7 @@ export async function loadDashboardData(opts?: { forceLive?: boolean }): Promise
       dashboards: customDashboards.dashboards,
       dashboardWidgets: customDashboards.dashboardWidgets,
       sectorFacts,
+      ...facilityDefinitions,
       mode: "live",
       supabaseConfigured: true,
     };

@@ -282,6 +282,8 @@ model Indicator {
   responsibleMdaId  String?         @map("responsible_mda_id") @db.Uuid
   /// When false, this indicator is hidden from public views (even if its domain is published).
   isPublished       Boolean         @default(true) @map("is_published")
+  /// Position among the sector page's headline figures (1 first); null = not featured (migration 20).
+  featuredRank      Int?            @map("featured_rank") @db.SmallInt
   createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz
   domain            Domain          @relation(fields: [domainId], references: [id], onDelete: Cascade)
   stateIndicator    Indicator?      @relation("IndicatorRollup", fields: [stateIndicatorId], references: [id], onDelete: SetNull)

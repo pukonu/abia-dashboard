@@ -116,6 +116,11 @@ export default function AppShell({
 }) {
   const pathname = usePathname();
 
+  // Sign-in is a standalone screen: no sidebar, top bar or assistant.
+  if (pathname === "/login") {
+    return <TopBarProvider>{children}</TopBarProvider>;
+  }
+
   return (
     <TopBarProvider>
       <div className="flex min-h-dvh">

@@ -3,8 +3,12 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { FormField } from "@/components/forms";
-import type { FieldSpec } from "@/lib/manage-config";
+import type { FacilityFormContext, FieldSpec } from "@/lib/manage-config";
 import Modal from "./Modal";
+
+function wideField(type: FieldSpec["type"]): boolean {
+  return type === "textarea" || type === "checkbox" || type === "gps" || type === "facility" || type === "options";
+}
 
 export default function RecordFormModal({
   title,
@@ -18,6 +22,7 @@ export default function RecordFormModal({
   disabled = false,
   wide = false,
   triggerLabel,
+  facility,
 }: {
   title: string;
   description?: string;
@@ -30,6 +35,8 @@ export default function RecordFormModal({
   disabled?: boolean;
   wide?: boolean;
   triggerLabel?: string;
+  /** facility types and properties, for a `facility` field */
+  facility?: FacilityFormContext;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -62,12 +69,14 @@ export default function RecordFormModal({
             {fields.map((f) => (
               <div
                 key={f.name}
-                className={f.type === "textarea" || f.type === "checkbox" ? "sm:col-span-2" : ""}
+                className={wideField(f.type) ? "sm:col-span-2" : ""}
               >
                 <FormField
                   field={f}
                   options={optionsByField?.[f.name]}
                   defaultValue={defaultValues[f.name]}
+                  values={defaultValues}
+                  facility={facility}
                 />
               </div>
             ))}

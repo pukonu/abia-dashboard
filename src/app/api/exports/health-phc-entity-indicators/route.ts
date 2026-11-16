@@ -38,10 +38,12 @@ export async function GET() {
 
   const thematicArea = data.thematicAreas.find(
     (item) =>
-      item.sector_id === healthSector.id && item.name === "Primary Healthcare Facilities (PHCs)"
+      item.sector_id === healthSector.id &&
+      // renamed from "Primary Healthcare Facilities (PHCs)" when secondary and tertiary joined it
+      (item.name === "Healthcare Facilities" || item.name === "Primary Healthcare Facilities (PHCs)")
   );
   if (!thematicArea) {
-    return new Response("PHC thematic area not found.", { status: 404 });
+    return new Response("Healthcare Facilities thematic area not found.", { status: 404 });
   }
 
   const asphcda = data.mdas.find(
@@ -66,7 +68,11 @@ export async function GET() {
       domain.id,
       [...data.indicators]
         .filter(
-          (indicator) => indicator.domain_id === domain.id && isFacilityCollected(indicator)
+          (indicator) =>
+            indicator.domain_id === domain.id &&
+            isFacilityCollected(indicator) &&
+            // PHC questions only; secondary and tertiary ones share these domains
+            (!indicator.responsible_mda_id || indicator.responsible_mda_id === asphcda.id)
         )
         .sort((a, b) => {
           const [ad, aq, an] = questionKey(a.name);

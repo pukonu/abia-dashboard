@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
-import { Flash } from "@/components/forms";
-import { PageHeader } from "@/components/ui";
+import { ArrowLeft } from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
+import { Flash, inputClass } from "@/components/forms";
 import { getServerUser } from "@/lib/supabase-auth";
 import { getAdminClient } from "@/lib/supabase-admin";
 import { bootstrapManageUser, signInManageUser } from "../manage/auth-actions";
@@ -24,47 +26,67 @@ export default async function LoginPage({
   const needsBootstrap = !firstUserCheck?.error && (firstUserCheck?.data?.users ?? []).length === 0;
 
   return (
-    <>
-      <PageHeader
-        eyebrow="Manage access"
-        title="Sign in to manage data"
-        subtitle="Public dashboards remain open to everyone. Only signed-in users can access the management console and enter data."
-      />
-      <div className="mx-auto max-w-md">
-        <Flash msg={msg} err={err} />
-        <form action={needsBootstrap ? bootstrapManageUser : signInManageUser} className="card card-pad space-y-4">
-          <input type="hidden" name="next" value={safeNext} />
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs leading-relaxed text-zinc-500">
-            {needsBootstrap
-              ? "No manage user exists yet. Create the first account here, then use Manage Users inside the console for additional accounts."
-              : "Use your manage account to enter data and administer the console."}
+    <main className="flex min-h-dvh flex-col bg-zinc-100 dark:bg-zinc-950">
+      <div className="flex flex-1 items-center justify-center px-4 py-10">
+        <div className="w-full max-w-sm">
+          <div className="mb-8 flex flex-col items-center text-center">
+            <Image
+              src="/abia-logo.png"
+              alt="Seal of the Government of Abia State"
+              width={64}
+              height={64}
+              className="h-16 w-16 rounded-full bg-white object-contain shadow-sm ring-1 ring-zinc-200 dark:ring-zinc-800"
+              priority
+            />
+            <p className="mt-4 text-xs font-medium uppercase tracking-[0.16em] text-zinc-500">
+              Abia State Executive Dashboard
+            </p>
+            <h1 className="display mt-2 text-2xl font-semibold text-zinc-950 dark:text-white">
+              {needsBootstrap ? "Create the first account" : "Sign in to manage data"}
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-zinc-500 dark:text-zinc-400">
+              {needsBootstrap
+                ? "No manage user exists yet. Create the first account, then add others from Manage Users."
+                : "For staff who enter data and administer the dashboard."}
+            </p>
           </div>
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-zinc-700">Email</span>
-            <input
-              type="email"
-              name="email"
-              required
-              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-200/80"
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-zinc-700">Password</span>
-            <input
-              type="password"
-              name="password"
-              required
-              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none focus:ring-2 focus:ring-zinc-200/80"
-            />
-          </label>
-          <button
-            type="submit"
-            className="w-full rounded-md bg-zinc-950 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-zinc-800"
+
+          <Flash msg={msg} err={err} />
+          <form
+            action={needsBootstrap ? bootstrapManageUser : signInManageUser}
+            className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
           >
-            {needsBootstrap ? "Create first manage user" : "Sign in"}
-          </button>
-        </form>
+            <input type="hidden" name="next" value={safeNext} />
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">Email</span>
+              <input type="email" name="email" autoComplete="email" required autoFocus className={inputClass} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold text-zinc-700 dark:text-zinc-300">Password</span>
+              <input
+                type="password"
+                name="password"
+                autoComplete={needsBootstrap ? "new-password" : "current-password"}
+                required
+                className={inputClass}
+              />
+            </label>
+            <button
+              type="submit"
+              className="w-full rounded-md bg-zinc-950 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+            >
+              {needsBootstrap ? "Create first manage user" : "Sign in"}
+            </button>
+          </form>
+
+          <p className="mt-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
+            <Link href="/" className="inline-flex items-center gap-1 font-medium text-zinc-700 hover:underline dark:text-zinc-300">
+              <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.5} />
+              Back to the public dashboard
+            </Link>
+          </p>
+        </div>
       </div>
-    </>
+    </main>
   );
 }

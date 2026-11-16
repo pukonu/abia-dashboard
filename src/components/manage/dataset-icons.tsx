@@ -1,5 +1,7 @@
 import {
   Building2,
+  Shapes,
+  SlidersHorizontal,
   Calendar,
   Landmark,
   Layers,
@@ -14,6 +16,8 @@ export const DATASET_ICONS: Record<string, LucideIcon> = {
   lgas: Map,
   mdas: Landmark,
   entities: Building2,
+  "facility-types": Shapes,
+  "facility-properties": SlidersHorizontal,
   "thematic-areas": Layers,
   domains: Layers,
   indicators: Target,

@@ -56,6 +56,44 @@ export interface Entity {
   gps_accuracy_m?: number | null;
   gps_captured_at?: string | null;
   gps_captured_by?: string | null;
+  /** The facility's type (facility_types, migration 21); entity_type keeps its name. */
+  facility_type_id?: string | null;
+  /** Property values keyed by facility_properties.key. */
+  properties?: Record<string, FacilityPropertyValue>;
+}
+
+export type FacilityPropertyKind = "choice" | "number" | "yes_no" | "text";
+export type FacilityPropertyValue = string | number | boolean;
+
+/** A kind of facility in a sector, e.g. "Tertiary institution". */
+export interface FacilityType {
+  id: string;
+  sector_id: string;
+  name: string;
+  description: string | null;
+  sort_order: number;
+}
+
+/**
+ * A detail recorded about facilities of a sector, optionally only one facility
+ * type. Types may each define the same key (e.g. "ownership") with their own
+ * options; breakdowns group by key.
+ */
+export interface FacilityProperty {
+  id: string;
+  sector_id: string;
+  /** null = every facility type in the sector */
+  facility_type_id: string | null;
+  key: string;
+  label: string;
+  kind: FacilityPropertyKind;
+  /** choice options, in display order */
+  options: string[];
+  help: string | null;
+  is_required: boolean;
+  /** splits facility figures on sector pages (choice and yes/no only) */
+  is_breakdown: boolean;
+  sort_order: number;
 }
 
 export interface ThematicArea {
@@ -120,6 +158,8 @@ export interface Indicator {
   responsible_mda_id?: string | null;
   /** When false, this indicator is hidden from public views. */
   is_published?: boolean;
+  /** Position among the sector page's headline figures (1 first); null = not featured. */
+  featured_rank?: number | null;
 }
 
 export interface TimePeriod {
@@ -217,6 +257,8 @@ export interface DashboardData {
   dashboards: CustomDashboard[];
   dashboardWidgets: DashboardWidget[];
   sectorFacts: SectorFact[];
+  facilityTypes: FacilityType[];
+  facilityProperties: FacilityProperty[];
   /** which dataset is being served */
   mode: DataMode;
   /** whether Supabase credentials are configured (live mode possible) */

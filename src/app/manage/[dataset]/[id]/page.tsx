@@ -9,6 +9,7 @@ import { loadDashboardData } from "@/lib/datasource";
 import { formatScoreOptionsText } from "@/lib/indicator-input";
 import {
   childRows,
+  facilityFormContext,
   displayValue,
   findRecord,
   getDataset,
@@ -148,12 +149,12 @@ export default async function RecordDetailPage({
             <h2 className="mb-4 text-sm font-semibold text-zinc-900">Details</h2>
             <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
               {secondary.map((f) => (
-                <div key={f.name} className={f.type === "textarea" ? "sm:col-span-2" : ""}>
+                <div key={f.name} className={["textarea", "facility", "gps"].includes(f.type) ? "sm:col-span-2" : ""}>
                   <dt className="text-xs font-medium uppercase tracking-wide text-zinc-500">
                     {f.label}
                   </dt>
                   <dd className="mt-1 text-sm text-zinc-900">
-                    {displayValue(data, f, record[f.name])}
+                    {displayValue(data, f, record[f.name], record)}
                   </dd>
                 </div>
               ))}
@@ -176,13 +177,17 @@ export default async function RecordDetailPage({
               {secondary.map((f) => (
                 <div
                   key={f.name}
-                  className={f.type === "textarea" || f.type === "checkbox" ? "sm:col-span-2" : ""}
+                  className={["textarea", "checkbox", "gps", "facility", "options"].includes(f.type) ? "sm:col-span-2" : ""}
                 >
                   <FormField
                     field={f}
+                    values={record}
+                    facility={f.type === "facility" ? facilityFormContext(data) : undefined}
                     options={optionsByField(data, [f])[f.name]}
                     defaultValue={
-                      f.name === "score_options"
+                      f.type === "options"
+                        ? (Array.isArray(record[f.name]) ? (record[f.name] as unknown[]).map(String).join("\n") : "")
+                        : f.name === "score_options"
                         ? formatScoreOptionsText(record[f.name])
                         : f.type === "checkbox"
                           ? record[f.name] === true || record[f.name] === "true"
@@ -247,6 +252,7 @@ export default async function RecordDetailPage({
               action={createRecord.bind(null, activeChild.spec.slug)}
               fields={activeChild.spec.fields}
               optionsByField={optionsByField(data, activeChild.spec.fields)}
+              facility={activeChild.spec.fields.some((f) => f.type === "facility") ? facilityFormContext(data) : undefined}
               defaultValues={childDefaults}
               backTo={`${base}?tab=${activeChild.slug}`}
               disabled={!live}

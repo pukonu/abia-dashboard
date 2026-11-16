@@ -4,6 +4,7 @@ import { DonutChart, FullPieChart, ScoreRadarChart, TrendChart } from "@/compone
 import CustomDashboards from "@/components/dashboard/CustomDashboards";
 import { PresentationDeck } from "@/components/entity-presentation";
 import { IndicatorResultLine } from "@/components/indicator-result-line";
+import FeaturedIndicators from "@/components/FeaturedIndicators";
 import SectorDashboardPanel from "@/components/SectorDashboardPanel";
 import { DeltaTag, ScoreBadge, ScoreBar, ScoreRing } from "@/components/score";
 import SectorIcon from "@/components/SectorIcon";
@@ -214,6 +215,10 @@ export default async function SectorPage({
             <ActionLink href="/manage/dashboards">Dashboard builder</ActionLink>
           </div>
         </EmptyState>
+      )}
+
+      {!liveEmpty && (
+        <FeaturedIndicators data={data} c={c} sector={sector} lga={lgaContext} canEdit={isLive && Boolean(user)} />
       )}
 
       {!lgaContext && hasSectorDashboardTheme && (

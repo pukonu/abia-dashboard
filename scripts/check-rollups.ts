@@ -52,7 +52,7 @@ const data: DashboardData = {
     r("o3", "override", "p2", 75, { entered_by: "A. Okafor", override_note: "LGA returns incomplete", updated_at: "2026-07-03T10:00:00Z" }),
     r("o4", "override", "p1", 10, { lga_id: "L1" }),
   ],
-  evidence: [], dashboards: [], dashboardWidgets: [], sectorFacts: [], mode: "live", supabaseConfigured: true,
+  evidence: [], dashboards: [], dashboardWidgets: [], sectorFacts: [], facilityTypes: [], facilityProperties: [], mode: "live", supabaseConfigured: true,
 };
 
 const c = computeDashboard(data);

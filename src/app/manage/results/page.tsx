@@ -64,6 +64,7 @@ export default async function ResultsEntryPage({
     name: i.name,
     unit: i.unit,
     collectedAt: collectedAt(i),
+    responsibleMdaId: i.responsible_mda_id ?? null,
     rollsUp: collectedAt(i) !== "state" && rollupMethod(i) !== "none",
     rollupHint: `${rollupMethodLabel(rollupMethod(i)).toLowerCase()} of ${
       collectedAt(i) === "lga" ? "LGA returns" : "facility records"

@@ -1393,6 +1393,8 @@ export function buildDemoData(): DashboardData {
     dashboards,
     dashboardWidgets,
     sectorFacts: [],
+    facilityTypes: [],
+    facilityProperties: [],
     mode: "demo",
     supabaseConfigured: false,
   };
@@ -1475,7 +1477,64 @@ function applyDemoCollectionLevels(indicators: Indicator[], results: Result[], l
 
 let cached: DashboardData | null = null;
 
+/** Demo only: feature the first four indicators with results in each sector. */
+function featureDemoIndicators(data: DashboardData) {
+  const sectorOfDomain = new Map(
+    data.domains.map((d) => [d.id, data.thematicAreas.find((t) => t.id === d.thematic_area_id)?.sector_id])
+  );
+  const withResults = new Set(data.results.map((r) => r.indicator_id));
+  const perSector = new Map<string, number>();
+  for (const ind of data.indicators) {
+    const sectorId = sectorOfDomain.get(ind.domain_id);
+    if (!sectorId || !withResults.has(ind.id)) continue;
+    const rank = (perSector.get(sectorId) ?? 0) + 1;
+    if (rank > 4) continue;
+    perSector.set(sectorId, rank);
+    ind.featured_rank = rank;
+  }
+}
+
+/**
+ * Demo only: a facility type per distinct entity_type in each sector, an
+ * "Ownership" breakdown property, and roughly one private facility in four.
+ */
+function addDemoFacilityTypes(data: DashboardData) {
+  const sectorOfMda = new Map(data.mdas.map((m) => [m.id, m.sector_id]));
+  const typeIds = new Map<string, string>();
+  for (const e of data.entities) {
+    const sectorId = sectorOfMda.get(e.mda_id);
+    if (!sectorId || !e.entity_type) continue;
+    const k = `${sectorId}:${e.entity_type}`;
+    if (!typeIds.has(k)) {
+      const id = `ft-${typeIds.size + 1}`;
+      typeIds.set(k, id);
+      data.facilityTypes.push({ id, sector_id: sectorId, name: e.entity_type, description: null, sort_order: typeIds.size });
+    }
+    e.facility_type_id = typeIds.get(k)!;
+    e.properties = { ownership: hashStr(`own:${e.id}`) % 4 === 0 ? "Private" : "Public" };
+  }
+  for (const sector of data.sectors) {
+    data.facilityProperties.push({
+      id: `fp-${sector.id}`,
+      sector_id: sector.id,
+      facility_type_id: null,
+      key: "ownership",
+      label: "Ownership",
+      kind: "choice",
+      options: ["Public", "Private"],
+      help: null,
+      is_required: false,
+      is_breakdown: true,
+      sort_order: 1,
+    });
+  }
+}
+
 export function getDemoData(): DashboardData {
-  if (!cached) cached = buildDemoData();
+  if (!cached) {
+    cached = buildDemoData();
+    featureDemoIndicators(cached);
+    addDemoFacilityTypes(cached);
+  }
   return cached;
 }

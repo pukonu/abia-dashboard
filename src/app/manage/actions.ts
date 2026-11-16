@@ -105,6 +105,11 @@ function normalizeCollectionSettings(row: Record<string, unknown>) {
 function normalizeIndicatorRow(backTo: string, row: Record<string, unknown>) {
   normalizeCollectionSettings(row);
 
+  const rank = row.featured_rank;
+  if (rank != null && (typeof rank !== "number" || !Number.isInteger(rank) || rank < 1 || rank > 99)) {
+    fail(backTo, "Featured position must be a whole number from 1 to 99, or blank.");
+  }
+
    const valueType = row.value_type;
    if (valueType === "score") {
     const structured =
@@ -159,6 +164,134 @@ function validateIndicatorValue(
   if (error) fail(backTo, error);
 }
 
+/**
+ * Columns written by a `gps` field (the facility position widget): latitude,
+ * longitude and, for a position taken from the device's GPS, its accuracy,
+ * time and who took it. The capture details are kept only while the submitted
+ * coordinates still equal the captured ones; typing over them clears them.
+ * On an edit with no new capture, gps_captured_by is left as it was.
+ */
+async function gpsRowFields(backTo: string, formData: FormData): Promise<Record<string, unknown>> {
+  const latitude = numOrNull(formData.get("latitude"));
+  const longitude = numOrNull(formData.get("longitude"));
+  if ((latitude === null) !== (longitude === null)) {
+    fail(backTo, "Enter both latitude and longitude, or leave both blank.");
+  }
+  if (latitude !== null && (latitude < -90 || latitude > 90)) fail(backTo, "Latitude must be between -90 and 90.");
+  if (longitude !== null && (longitude < -180 || longitude > 180)) {
+    fail(backTo, "Longitude must be between -180 and 180.");
+  }
+
+  const capturedAt = strOrNull(formData.get("gps_captured_at"));
+  const captureMatches =
+    latitude !== null &&
+    capturedAt !== null &&
+    numOrNull(formData.get("gps_capture_lat")) === latitude &&
+    numOrNull(formData.get("gps_capture_lng")) === longitude;
+  if (!captureMatches) {
+    return { latitude, longitude, gps_accuracy_m: null, gps_captured_at: null, gps_captured_by: null };
+  }
+
+  const row: Record<string, unknown> = {
+    latitude,
+    longitude,
+    gps_accuracy_m: numOrNull(formData.get("gps_accuracy_m")),
+    gps_captured_at: capturedAt,
+  };
+  if (formData.get("gps_capture_new") === "1") row.gps_captured_by = await enteredByLabel();
+  return row;
+}
+
+/** A textarea of choices, one per line, as a de-duplicated array. */
+function optionLines(raw: FormDataEntryValue | null): string[] {
+  const text = typeof raw === "string" ? raw : "";
+  return [...new Set(text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
+}
+
+/** Checks a facility property definition before it is saved. */
+function normalizeFacilityPropertyRow(backTo: string, row: Record<string, unknown>) {
+  const key = typeof row.key === "string" ? row.key.trim().toLowerCase() : "";
+  if (!/^[a-z][a-z0-9_]*$/.test(key)) {
+    fail(backTo, "Key must start with a letter and use only lowercase letters, digits and _ (e.g. ownership).");
+  }
+  row.key = key;
+  const kind = row.kind;
+  const options = Array.isArray(row.options) ? row.options : [];
+  if (kind === "choice" && options.length < 2) fail(backTo, "A choice property needs at least two choices, one per line.");
+  if (kind !== "choice") row.options = [];
+  if (row.is_breakdown === true && kind !== "choice" && kind !== "yes_no") {
+    fail(backTo, "Only choice and yes/no properties can break down figures.");
+  }
+  if (!row.facility_type_id) row.facility_type_id = null;
+}
+
+/**
+ * Columns written by a `facility` field: the facility type, its name in
+ * entity_type (read by older clients), and the values of the properties that
+ * apply to that type, checked against their definitions. Values of
+ * properties that no longer apply are dropped.
+ */
+async function facilityRowFields(
+  admin: SupabaseClient,
+  backTo: string,
+  formData: FormData
+): Promise<Record<string, unknown>> {
+  const typeId = strOrNull(formData.get("facility_type_id"));
+  if (!typeId) return { facility_type_id: null, properties: {} };
+
+  const { data: type, error: typeError } = await admin
+    .from("facility_types")
+    .select("id, sector_id, name")
+    .eq("id", typeId)
+    .single();
+  if (typeError || !type) fail(backTo, "Choose a facility type from the list.");
+
+  const mdaId = strOrNull(formData.get("mda_id"));
+  if (mdaId) {
+    const { data: mda } = await admin.from("mdas").select("sector_id").eq("id", mdaId).single();
+    if (mda && mda.sector_id !== type.sector_id) {
+      fail(backTo, "That facility type belongs to another sector than the chosen MDA.");
+    }
+  }
+
+  const { data: defs, error: defsError } = await admin
+    .from("facility_properties")
+    .select("key, label, kind, options, is_required, facility_type_id")
+    .eq("sector_id", type.sector_id);
+  if (defsError) fail(backTo, `Could not load facility properties: ${defsError.message}`);
+
+  // A type-specific definition wins over a sector-wide one with the same key.
+  const byKey = new Map<string, { key: string; label: string; kind: string; options: unknown; is_required: boolean }>();
+  for (const d of defs ?? []) {
+    if (d.facility_type_id && d.facility_type_id !== type.id) continue;
+    if (!d.facility_type_id && byKey.has(d.key)) continue;
+    byKey.set(d.key, d);
+  }
+
+  const properties: Record<string, string | number | boolean> = {};
+  for (const def of byKey.values()) {
+    const raw = strOrNull(formData.get(`prop:${def.key}`));
+    if (raw === null) {
+      if (def.is_required) fail(backTo, `${def.label} is required for a ${type.name}.`);
+      continue;
+    }
+    if (def.kind === "number") {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) fail(backTo, `${def.label} must be a number.`);
+      properties[def.key] = n;
+    } else if (def.kind === "yes_no") {
+      properties[def.key] = raw === "yes";
+    } else if (def.kind === "choice") {
+      const options = Array.isArray(def.options) ? def.options.map(String) : [];
+      if (!options.includes(raw)) fail(backTo, `${def.label} must be one of: ${options.join(", ")}.`);
+      properties[def.key] = raw;
+    } else {
+      properties[def.key] = raw;
+    }
+  }
+  return { facility_type_id: type.id, entity_type: type.name, properties };
+}
+
 /** Optional `_back` field lets detail-page forms return to the tab they came from. */
 function resolveBack(formData: FormData, fallback: string): string {
   const b = strOrNull(formData.get("_back"));
@@ -177,6 +310,18 @@ export async function createRecord(slug: string, formData: FormData) {
 
   const row: Record<string, unknown> = {};
   for (const field of spec.fields) {
+    if (field.type === "gps") {
+      Object.assign(row, await gpsRowFields(backTo, formData));
+      continue;
+    }
+    if (field.type === "facility") {
+      Object.assign(row, await facilityRowFields(admin, backTo, formData));
+      continue;
+    }
+    if (field.type === "options") {
+      row[field.name] = optionLines(formData.get(field.name));
+      continue;
+    }
     if (field.type === "checkbox") {
       row[field.name] = formData.get(field.name) === "true" || formData.get(field.name) === "on";
       continue;
@@ -190,6 +335,7 @@ export async function createRecord(slug: string, formData: FormData) {
   }
   if (slug === "indicators") normalizeIndicatorRow(backTo, row);
   if (slug === "thematic-areas") await clearOtherSectorDashboards(admin, row, null);
+  if (slug === "facility-properties") normalizeFacilityPropertyRow(backTo, row);
 
   const { error } = await admin.from(spec.table).insert(row);
   if (error) fail(backTo, `Could not save: ${error.message}`);
@@ -218,6 +364,18 @@ export async function updateRecord(slug: string, id: string, formData: FormData)
 
   const row: Record<string, unknown> = {};
   for (const field of spec.fields) {
+    if (field.type === "gps") {
+      Object.assign(row, await gpsRowFields(backTo, formData));
+      continue;
+    }
+    if (field.type === "facility") {
+      Object.assign(row, await facilityRowFields(admin, backTo, formData));
+      continue;
+    }
+    if (field.type === "options") {
+      row[field.name] = optionLines(formData.get(field.name));
+      continue;
+    }
     if (field.type === "checkbox") {
       row[field.name] = formData.get(field.name) === "true" || formData.get(field.name) === "on";
       continue;
@@ -231,6 +389,7 @@ export async function updateRecord(slug: string, id: string, formData: FormData)
   }
   if (slug === "indicators") normalizeIndicatorRow(backTo, row);
   if (slug === "thematic-areas") await clearOtherSectorDashboards(admin, row, id);
+  if (slug === "facility-properties") normalizeFacilityPropertyRow(backTo, row);
 
   const { error } = await admin.from(spec.table).update(row).eq("id", id);
   if (error) fail(backTo, `Could not save: ${error.message}`);
@@ -247,6 +406,18 @@ export async function patchRecord(slug: string, id: string, formData: FormData) 
 
   const row: Record<string, unknown> = {};
   for (const field of spec.fields) {
+    if (field.type === "gps") {
+      if (formData.has("latitude")) Object.assign(row, await gpsRowFields(backTo, formData));
+      continue;
+    }
+    if (field.type === "facility") {
+      if (formData.has("facility_type_id")) Object.assign(row, await facilityRowFields(admin, backTo, formData));
+      continue;
+    }
+    if (field.type === "options") {
+      if (formData.has(field.name)) row[field.name] = optionLines(formData.get(field.name));
+      continue;
+    }
     // Unchecked checkboxes omit the key from FormData — treat as false when the
     // field is part of a full settings form that includes the checkbox control.
     if (field.type === "checkbox") {

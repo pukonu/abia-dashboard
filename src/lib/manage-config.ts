@@ -9,7 +9,12 @@ import {
 } from "./indicator-collection";
 import { formatScoreOptionsText } from "./indicator-input";
 
-export type FieldType = "text" | "number" | "textarea" | "select" | "checkbox";
+/**
+ * `gps` is the facility position widget (latitude + longitude + GPS capture).
+ * `facility` is the facility type picker plus that type's properties.
+ * `options` is a textarea of choices, one per line, saved as a JSON array.
+ */
+export type FieldType = "text" | "number" | "textarea" | "select" | "checkbox" | "gps" | "facility" | "options";
 
 export interface FieldSpec {
   name: string;
@@ -20,10 +25,13 @@ export interface FieldSpec {
   help?: string;
   /** for selects: fixed options or a reference to another dataset */
   options?: Array<{ value: string; label: string }>;
-  optionsFrom?: "sectors" | "lgas" | "mdas" | "thematic_areas" | "domains";
+  optionsFrom?: "sectors" | "lgas" | "mdas" | "thematic_areas" | "domains" | "facility_types";
   /** checkbox only — used when creating a new record with no defaultValue */
   defaultChecked?: boolean;
+  /** text only — common values offered as suggestions; any other text is still accepted */
+  suggestions?: string[];
 }
+
 
 /** A related dataset shown as a tab on a record's detail page. */
 export interface ChildSpec {
@@ -42,7 +50,17 @@ export interface DatasetSpec {
   /** section of the manage hub this dataset belongs to */
   group: "structure" | "framework";
   /** DashboardData collection holding this dataset's records */
-  collection: "sectors" | "lgas" | "mdas" | "entities" | "thematicAreas" | "domains" | "indicators" | "timePeriods";
+  collection:
+    | "sectors"
+    | "lgas"
+    | "mdas"
+    | "entities"
+    | "facilityTypes"
+    | "facilityProperties"
+    | "thematicAreas"
+    | "domains"
+    | "indicators"
+    | "timePeriods";
   fields: FieldSpec[];
   /** builds the list rows shown under the form */
   list: (data: DashboardData) => Array<{ id: string; title: string; subtitle: string }>;
@@ -62,6 +80,13 @@ export function secondaryFields(spec: DatasetSpec): FieldSpec[] {
   const primary = primaryField(spec);
   return spec.fields.filter((f) => f.name !== primary);
 }
+
+const PROPERTY_KIND_OPTIONS = [
+  { value: "choice", label: "Choice" },
+  { value: "number", label: "Number" },
+  { value: "yes_no", label: "Yes / No" },
+  { value: "text", label: "Text" },
+];
 
 const FREQUENCY_OPTIONS = ["daily", "weekly", "monthly", "quarterly", "yearly"].map((f) => ({
   value: f,
@@ -147,38 +172,114 @@ export const DATASETS: DatasetSpec[] = [
   {
     slug: "entities",
     table: "entities",
-    label: "Entities",
-    labelSingular: "Entity",
-    description: "Concrete units being measured — a hospital, school, project — each under an MDA and located in an LGA.",
+    label: "Facilities",
+    labelSingular: "Facility",
+    description: "Concrete units being measured — a hospital, school, project — each under an MDA, located in an LGA, with a type and that type's details.",
     group: "structure",
     collection: "entities",
     fields: [
       { name: "mda_id", label: "MDA", type: "select", required: true, optionsFrom: "mdas" },
       { name: "lga_id", label: "LGA", type: "select", required: true, optionsFrom: "lgas" },
       { name: "name", label: "Name", type: "text", required: true, placeholder: "e.g. Aba General Hospital" },
-      { name: "entity_type", label: "Type", type: "text", placeholder: "e.g. General Hospital" },
-      {
-        name: "latitude",
-        label: "Latitude",
-        type: "number",
-        placeholder: "e.g. 5.5330",
-        help: "Decimal degrees. Abia State lies between about 4.7 and 6.2. Leave blank if unknown.",
-      },
-      {
-        name: "longitude",
-        label: "Longitude",
-        type: "number",
-        placeholder: "e.g. 7.4830",
-        help: "Decimal degrees. Abia State lies between about 7.0 and 8.0. A map shows once both are filled in.",
-      },
+      // Saves facility_type_id, entity_type (the type's name) and properties (see facilityRowFields in manage/actions.ts).
+      { name: "facility_type_id", label: "Facility type", type: "facility" },
+      // Saves latitude, longitude and the gps_* capture details (see gpsRowFields in manage/actions.ts).
+      { name: "latitude", label: "GPS position", type: "gps" },
       { name: "description", label: "Description", type: "textarea" },
     ],
     list: (d) =>
       d.entities.map((e) => ({
         id: e.id,
         title: e.name,
-        subtitle: `${e.entity_type ?? ""} · ${d.mdas.find((m) => m.id === e.mda_id)?.abbreviation ?? ""} · ${d.lgas.find((l) => l.id === e.lga_id)?.name ?? ""}`,
+        subtitle: `${d.facilityTypes.find((t) => t.id === e.facility_type_id)?.name ?? e.entity_type ?? ""} · ${d.mdas.find((m) => m.id === e.mda_id)?.abbreviation ?? ""} · ${d.lgas.find((l) => l.id === e.lga_id)?.name ?? ""}`,
       })),
+  },
+  {
+    slug: "facility-types",
+    table: "facility_types",
+    label: "Facility Types",
+    labelSingular: "Facility Type",
+    description: "Kinds of facility in each sector, e.g. Primary school, Tertiary institution, General Hospital. Each facility has one type.",
+    group: "structure",
+    collection: "facilityTypes",
+    children: [{ slug: "facility-properties", foreignKey: "facility_type_id" }],
+    fields: [
+      { name: "sector_id", label: "Sector", type: "select", required: true, optionsFrom: "sectors" },
+      { name: "name", label: "Name", type: "text", required: true, placeholder: "e.g. Tertiary institution" },
+      { name: "description", label: "Description", type: "textarea" },
+      { name: "sort_order", label: "Sort order", type: "number", placeholder: "0" },
+    ],
+    list: (d) =>
+      [...d.facilityTypes]
+        .sort((a, b) => a.sort_order - b.sort_order)
+        .map((t) => {
+          const sector = d.sectors.find((s) => s.id === t.sector_id);
+          const count = d.entities.filter((e) => e.facility_type_id === t.id).length;
+          return {
+            id: t.id,
+            title: t.name,
+            subtitle: `${sector?.name ?? ""} · ${count} facilit${count === 1 ? "y" : "ies"}`,
+          };
+        }),
+  },
+  {
+    slug: "facility-properties",
+    table: "facility_properties",
+    label: "Facility Properties",
+    labelSingular: "Facility Property",
+    description:
+      "Details recorded about facilities, such as ownership or category. Set a facility type to ask only that type; leave it blank to ask every type in the sector. Breakdown properties split facility figures on sector pages.",
+    group: "structure",
+    collection: "facilityProperties",
+    primaryField: "label",
+    fields: [
+      { name: "sector_id", label: "Sector", type: "select", required: true, optionsFrom: "sectors" },
+      {
+        name: "facility_type_id",
+        label: "Facility type",
+        type: "select",
+        optionsFrom: "facility_types",
+        help: "Blank = every facility type in the sector.",
+      },
+      { name: "label", label: "Label", type: "text", required: true, placeholder: "e.g. Ownership" },
+      {
+        name: "key",
+        label: "Key",
+        type: "text",
+        required: true,
+        placeholder: "e.g. ownership",
+        help: "Lowercase letters, digits and _. Use the same key on different types (e.g. ownership) so breakdowns group them.",
+      },
+      { name: "kind", label: "Answer type", type: "select", required: true, options: PROPERTY_KIND_OPTIONS },
+      {
+        name: "options",
+        label: "Choices",
+        type: "options",
+        placeholder: "Public\nPrivate\nMission",
+        help: "Choice properties only: one choice per line, in display order.",
+      },
+      { name: "help", label: "Help text", type: "text", placeholder: "Shown under the field on the facility form" },
+      { name: "is_required", label: "Required", type: "checkbox", help: "The facility form cannot be saved without it." },
+      {
+        name: "is_breakdown",
+        label: "Break down figures by this",
+        type: "checkbox",
+        help: "Choice and yes/no only. Splits facility counts and totals on sector pages, e.g. Public 40 · Private 12.",
+      },
+      { name: "sort_order", label: "Sort order", type: "number", placeholder: "0" },
+    ],
+    list: (d) =>
+      [...d.facilityProperties]
+        .sort((a, b) => a.sort_order - b.sort_order || a.label.localeCompare(b.label))
+        .map((p) => ({
+          id: p.id,
+          title: p.label,
+          subtitle: `${d.sectors.find((s) => s.id === p.sector_id)?.name ?? ""} · ${
+            d.facilityTypes.find((t) => t.id === p.facility_type_id)?.name ?? "All facility types"
+          } · ${PROPERTY_KIND_OPTIONS.find((o) => o.value === p.kind)?.label ?? p.kind}${
+            p.options.length ? ` (${p.options.join(", ")})` : ""
+          }${p.is_breakdown ? " · breakdown" : ""}`,
+        })),
   },
   {
     slug: "thematic-areas",
@@ -331,6 +432,13 @@ export const DATASETS: DatasetSpec[] = [
         defaultChecked: true,
         help: "Uncheck to hide this indicator from public pages and Present mode. It remains editable in Manage.",
       },
+      {
+        name: "featured_rank",
+        label: "Featured on sector page (position)",
+        type: "number",
+        placeholder: "e.g. 1",
+        help: "Shows this indicator as a headline figure at the top of its sector page. 1 = first. Leave blank to not feature it.",
+      },
     ],
     list: (d) =>
       d.indicators.map((i) => {
@@ -413,7 +521,34 @@ export function childRows(
 }
 
 /** Human-readable value for a record field (resolves select references). */
-export function displayValue(data: DashboardData, field: FieldSpec, value: unknown): string {
+export function displayValue(
+  data: DashboardData,
+  field: FieldSpec,
+  value: unknown,
+  record?: Record<string, unknown>
+): string {
+  if (field.type === "gps") {
+    const lat = record?.latitude;
+    const lng = record?.longitude;
+    if (lat == null || lng == null || lat === "" || lng === "") return "—";
+    const accuracy = record?.gps_accuracy_m;
+    const how = record?.gps_captured_at
+      ? `GPS${accuracy != null && accuracy !== "" ? ` ±${Math.round(Number(accuracy))} m` : ""}`
+      : "typed in";
+    return `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)} (${how})`;
+  }
+  if (field.type === "options") {
+    return Array.isArray(value) && value.length ? value.map(String).join(", ") : "—";
+  }
+  if (field.type === "facility") {
+    const type = data.facilityTypes.find((t) => t.id === value);
+    if (!type) return typeof record?.entity_type === "string" && record.entity_type ? String(record.entity_type) : "—";
+    const values = (record?.properties ?? {}) as Record<string, unknown>;
+    const details = propertiesForType(data.facilityProperties, type)
+      .filter((p) => values[p.key] != null && values[p.key] !== "")
+      .map((p) => `${p.label}: ${p.kind === "yes_no" ? (values[p.key] ? "Yes" : "No") : String(values[p.key])}`);
+    return [type.name, ...details].join(" · ");
+  }
   if (field.type === "checkbox") {
     return value === true || value === "true" || value === "1" ? "Yes" : "No";
   }
@@ -425,6 +560,61 @@ export function displayValue(data: DashboardData, field: FieldSpec, value: unkno
   const opts = field.optionsFrom ? optionsFor(data, field.optionsFrom) : field.options;
   if (opts) return opts.find((o) => o.value === String(value))?.label ?? String(value);
   return typeof value === "number" ? value.toLocaleString() : String(value);
+}
+
+/** What the facility form's type + properties widget needs (sent to the browser). */
+export interface FacilityFormContext {
+  types: Array<{ id: string; sector_id: string; name: string }>;
+  properties: Array<{
+    sector_id: string;
+    facility_type_id: string | null;
+    key: string;
+    label: string;
+    kind: string;
+    options: string[];
+    help: string | null;
+    is_required: boolean;
+  }>;
+  /** mda id → sector id, so the type list follows the chosen MDA */
+  mdaSectors: Record<string, string>;
+  sectorNames: Record<string, string>;
+}
+
+export function facilityFormContext(data: DashboardData): FacilityFormContext {
+  return {
+    types: [...data.facilityTypes]
+      .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))
+      .map(({ id, sector_id, name }) => ({ id, sector_id, name })),
+    properties: [...data.facilityProperties]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map(({ sector_id, facility_type_id, key, label, kind, options, help, is_required }) => ({
+        sector_id,
+        facility_type_id,
+        key,
+        label,
+        kind,
+        options,
+        help,
+        is_required,
+      })),
+    mdaSectors: Object.fromEntries(data.mdas.map((m) => [m.id, m.sector_id])),
+    sectorNames: Object.fromEntries(data.sectors.map((s) => [s.id, s.name])),
+  };
+}
+
+/** Properties that apply to one facility type: type-specific ones win over sector-wide ones with the same key. */
+export function propertiesForType<T extends { sector_id: string; facility_type_id: string | null; key: string }>(
+  properties: T[],
+  type: { id: string; sector_id: string }
+): T[] {
+  const byKey = new Map<string, T>();
+  for (const p of properties) {
+    if (p.sector_id !== type.sector_id) continue;
+    if (p.facility_type_id && p.facility_type_id !== type.id) continue;
+    if (!p.facility_type_id && byKey.has(p.key)) continue;
+    byKey.set(p.key, p);
+  }
+  return [...byKey.values()];
 }
 
 /** Select options keyed by field name — for modal forms. */
@@ -465,6 +655,11 @@ export function optionsFor(
       return data.domains.map((d) => ({
         value: d.id,
         label: `${d.name} — ${data.thematicAreas.find((t) => t.id === d.thematic_area_id)?.name ?? ""}`,
+      }));
+    case "facility_types":
+      return data.facilityTypes.map((t) => ({
+        value: t.id,
+        label: `${t.name} — ${data.sectors.find((s) => s.id === t.sector_id)?.name ?? ""}`,
       }));
   }
 }
