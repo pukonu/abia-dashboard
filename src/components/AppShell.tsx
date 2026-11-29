@@ -16,7 +16,7 @@ import type { ReactNode } from "react";
 import AiChatWidget from "@/components/AiChatWidget";
 import ThemeMenu from "@/components/ThemeMenu";
 import { TopBarHeading, TopBarProvider } from "@/components/TopBar";
-import { DATA_UNAVAILABLE_MESSAGE } from "@/lib/types";
+import { DATA_UNAVAILABLE_MESSAGE, PROVISIONAL_NOTICE_BODY, PROVISIONAL_NOTICE_TITLE } from "@/lib/types";
 
 const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/overview", label: "Overview", icon: LayoutDashboard },
@@ -36,10 +36,13 @@ function isActive(pathname: string, href: string): boolean {
 
 export default function AppShell({
   dataAvailable,
+  provisional = false,
   children,
 }: {
   /** false when the database could not be read for this request */
   dataAvailable: boolean;
+  /** true while the figures await confirmation by the responsible agencies */
+  provisional?: boolean;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -116,7 +119,17 @@ export default function AppShell({
 
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-5 sm:px-6 lg:pb-12 lg:pt-6">
             {dataAvailable ? (
-              children
+              <>
+                {provisional && (
+                  <div
+                    role="note"
+                    className="mb-5 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                  >
+                    <span className="font-semibold">{PROVISIONAL_NOTICE_TITLE}</span> {PROVISIONAL_NOTICE_BODY}
+                  </div>
+                )}
+                {children}
+              </>
             ) : (
               // The database could not be read. Say so plainly instead of
               // rendering pages of empty states that would read as "nothing reported".

@@ -279,3 +279,8 @@ export interface DashboardData {
    */
   available: boolean;
 }
+
+/** Shown site-wide, and returned by the API and the AI connector, while figures await confirmation. */
+export const PROVISIONAL_NOTICE_TITLE = "These figures are provisional.";
+export const PROVISIONAL_NOTICE_BODY =
+  "They were compiled from published sources and have not yet been confirmed by the responsible ministries and agencies.";
