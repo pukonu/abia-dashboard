@@ -57,6 +57,13 @@ function AccessFields({
   );
 }
 
+/** How an account signs in: Microsoft (Office 365), a password, or both. */
+function signInMethods(providers: unknown): string {
+  const list = Array.isArray(providers) ? providers.map(String) : [];
+  const labels = list.map((p) => (p === "azure" ? "Microsoft" : p === "email" ? "Password" : p));
+  return labels.length ? `Signs in with ${labels.join(" + ")}` : "Signs in with password";
+}
+
 export const metadata = { title: "Manage users" };
 
 export default async function ManageUsersPage({
@@ -113,7 +120,7 @@ export default async function ManageUsersPage({
       <PageHeader
         eyebrow="Administration"
         title="Manage users"
-        subtitle="Only signed-in users can access the management console and enter data. Roles and MDA / LGA assignments decide what the PWA and mobile app may save."
+        subtitle="Only signed-in users can access the management console and enter data. Roles and MDA / LGA assignments decide what the PWA and mobile app may save. People who sign in with Microsoft appear here as Guests until you give them a role."
       />
       <Flash msg={msg} err={err ?? (error ? error.message : undefined)} />
 
@@ -158,6 +165,7 @@ export default async function ManageUsersPage({
                 <div className="mt-0.5 text-xs text-zinc-500">
                   Created {new Date(user.created_at).toLocaleString("en-NG")}
                   {user.last_sign_in_at ? ` · Last sign-in ${new Date(user.last_sign_in_at).toLocaleString("en-NG")}` : " · Never signed in"}
+                  {` · ${signInMethods(user.app_metadata?.providers)}`}
                   {user.id === currentUser.userId ? " · Current session" : ""}
                 </div>
                 <details className="mt-2">
