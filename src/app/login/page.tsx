@@ -184,6 +184,15 @@ function LoginShell({
               Back to the public dashboard
             </Link>
           </p>
+          <p className="mt-3 text-center text-xs text-zinc-500 dark:text-zinc-400">
+            <Link href="/terms" className="hover:underline">
+              Terms of use
+            </Link>
+            <span aria-hidden className="mx-2">·</span>
+            <Link href="/privacy" className="hover:underline">
+              Privacy
+            </Link>
+          </p>
         </div>
       </div>
     </main>
