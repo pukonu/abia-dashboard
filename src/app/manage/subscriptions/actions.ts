@@ -49,11 +49,15 @@ async function attempt<T>(run: () => Promise<T>): Promise<{ value: T } | { error
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** One line describing what a send did, for the flash message. */
-function sendSummary(result: DigestSendResult, target: string): { ok: boolean; message: string } {
+function sendSummary(
+  result: DigestSendResult,
+  target: string,
+  what = "the test digest"
+): { ok: boolean; message: string } {
   if (result.skippedReason) return { ok: false, message: result.skippedReason };
   const verb = result.dryRun ? "Dry run: built, but did not send," : "Sent";
   if (result.failed.length === 0) {
-    return { ok: true, message: `${verb} the test digest to ${target} (${plural(result.sent, "address", "addresses")}).` };
+    return { ok: true, message: `${verb} ${what} to ${target} (${plural(result.sent, "address", "addresses")}).` };
   }
   const first = result.failed
     .slice(0, 3)
@@ -79,6 +83,26 @@ export async function sendTestDigest(formData: FormData) {
   const summary = sendSummary(sent.value, email);
   if (!summary.ok) fail(summary.message);
   done(summary.message);
+}
+
+const SEND_NOW = "#send-now";
+
+/**
+ * Sends the digest now to everyone who receives it (the Friday audience),
+ * outside the schedule. One email per address, as on Fridays. The ticked
+ * box is checked here so a stray click or a replayed form cannot send it.
+ */
+export async function sendDigestNow(formData: FormData) {
+  await requireSuperAdmin(PAGE);
+  if (formData.get("confirm") !== "yes") {
+    fail("Tick the box to confirm, then send the digest.", SEND_NOW);
+  }
+
+  const sent = await attempt(() => sendWeeklyDigest());
+  if ("error" in sent) fail(sent.error || "Failed to send the digest.", SEND_NOW);
+  const summary = sendSummary(sent.value, "everyone who receives it", "the digest");
+  if (!summary.ok) fail(summary.message, SEND_NOW);
+  done(summary.message, SEND_NOW);
 }
 
 export async function removeSubscriber(formData: FormData) {

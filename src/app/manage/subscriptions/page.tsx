@@ -21,6 +21,7 @@ import {
   deleteMailingList,
   removeMailingListMember,
   removeSubscriber,
+  sendDigestNow,
   sendTestDigest,
   sendTestDigestToList,
   setMailingListReceivesDigest,
@@ -113,7 +114,7 @@ export default async function ManageSubscriptionsPage({
       <PageHeader
         eyebrow="Outreach"
         title="Digests and mailing lists"
-        subtitle="Who receives the Friday State of Abia PDF digest: people who signed up at /subscribe, and the mailing lists you keep here."
+        subtitle="Who receives the Friday Abia Scorecard Digest PDF: people who signed up at /subscribe, and the mailing lists you keep here."
         actions={
           <Link
             href="/api/reports/weekly-digest"
@@ -159,6 +160,37 @@ export default async function ManageSubscriptionsPage({
             {receivingLists === 1 ? "receives" : "receive"} it, each address once, leaving out everyone who has
             unsubscribed.
           </div>
+
+          <form
+            id="send-now"
+            action={sendDigestNow}
+            className="card card-pad mb-6 flex scroll-mt-24 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="max-w-2xl">
+              <div className="text-sm font-semibold text-zinc-900">Send the digest now</div>
+              <p className="mt-1 text-sm text-zinc-500">
+                Sends today&rsquo;s digest straight away, without waiting for Friday, to the{" "}
+                {recipientCount.toLocaleString("en")} {recipientCount === 1 ? "address" : "addresses"} above. Each
+                person gets their own email with their own unsubscribe link; nobody sees anyone else&rsquo;s address.
+                Friday&rsquo;s scheduled digest still goes out as usual.
+              </p>
+              <label className="mt-2 flex items-start gap-2 text-sm text-zinc-700">
+                <input type="checkbox" name="confirm" value="yes" required className="mt-0.5 h-4 w-4" />
+                <span>
+                  Yes, email the digest to {recipientCount.toLocaleString("en")}{" "}
+                  {recipientCount === 1 ? "address" : "addresses"} now.
+                </span>
+              </label>
+            </div>
+            <button
+              type="submit"
+              disabled={!emailReady || recipientCount === 0}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-abia px-4 py-2 text-sm font-semibold text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Mail className="h-4 w-4" strokeWidth={1.5} />
+              Send digest now
+            </button>
+          </form>
 
           <div className="mb-6 grid gap-3 sm:grid-cols-3">
             <div className="card card-pad">
