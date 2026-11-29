@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatIndicatorMetric } from "@/components/indicator-result-line";
+import { VerifiedMark } from "@/components/provenance";
 import { DeltaTag, ScoreBadge } from "@/components/score";
 import { SectionTitle } from "@/components/ui";
 import { type Breakdown, facilityBreakdown } from "@/lib/facility-breakdowns";
@@ -146,6 +147,8 @@ export default function FeaturedIndicators({
               </div>
             )}
             <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
+              {/* Approval covers the statewide figure, so LGA tiles carry no mark. */}
+              {!lga && t.ic.latest ? <VerifiedMark point={t.ic.latest} /> : null}
               <span>{t.periodLabel ?? "No data yet"}</span>
               {t.note && (
                 <>

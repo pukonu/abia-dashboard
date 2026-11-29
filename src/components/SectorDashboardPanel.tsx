@@ -5,6 +5,7 @@ import { saveResultRow } from "@/app/manage/actions";
 import { IndicatorTrendChart } from "@/components/charts";
 import IndicatorQuickEdit from "@/components/dashboard/IndicatorQuickEdit";
 import { formatIndicatorMetric } from "@/components/indicator-result-line";
+import { VerifiedMark } from "@/components/provenance";
 import { DeltaTag, ScoreBadge } from "@/components/score";
 import { SectionTitle } from "@/components/ui";
 import { dashboardIndicatorData } from "@/lib/dashboards";
@@ -113,6 +114,7 @@ export default function SectorDashboardPanel({
                       >
                         {item.indicator.name}
                       </Link>
+                      {item.latest ? <VerifiedMark point={item.latest} className="ml-1.5" /> : null}
                       <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-zinc-500">
                         <span className="capitalize">{freq}</span>
                         <span>·</span>
