@@ -11,7 +11,7 @@
  * is embedded, so stick to its glyphs (no arrows or box-drawing characters).
  */
 import { join } from "node:path";
-import { Document, Font, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { Circle, Document, Font, Image, Page, Path, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
 import { describeSource } from "./indicator-collection";
 import type { Computed, IndicatorComputed } from "./scoring";
 import { delta, fmt, fmtValue, ratingFor } from "./scoring";
@@ -290,6 +290,22 @@ function Bar({ score, width }: { score: number | null; width: string | number })
   );
 }
 
+/** Filled disc with a tick when the Super Admin has approved the figure; an open ring when not. */
+function VerifiedMark({ verified, size = 7.5 }: { verified: boolean; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 12 12">
+      {verified ? (
+        <>
+          <Circle cx={6} cy={6} r={6} fill={INK} />
+          <Path d="M3.3 6.3 L5.2 8.1 L8.8 4.2" stroke="#ffffff" strokeWidth={1.5} fill="none" />
+        </>
+      ) : (
+        <Circle cx={6} cy={6} r={5.2} stroke={RULE} strokeWidth={1.2} fill="none" />
+      )}
+    </Svg>
+  );
+}
+
 function SectionHead({ title, note }: { title: string; note?: string }) {
   return (
     <View style={s.h2Row} minPresenceAhead={60}>
@@ -338,7 +354,7 @@ function IndicatorTable({ items, second }: { items: IndicatorComputed[]; second:
   return (
     <View>
       <View style={s.headRow}>
-        <Text style={[s.headCell, { width: "40%" }]}>Indicator</Text>
+        <Text style={[s.headCell, { width: "40%", paddingLeft: 12 }]}>Indicator</Text>
         <Text style={[s.headCell, { width: "12%", textAlign: "right" }]}>Abia</Text>
         <Text style={[s.headCell, { width: "12%", textAlign: "right" }]}>Nigeria</Text>
         <Text style={[s.headCell, { width: "12%", textAlign: "right", paddingRight: 10 }]}>Target</Text>
@@ -347,11 +363,16 @@ function IndicatorTable({ items, second }: { items: IndicatorComputed[]; second:
       </View>
       {items.map((i) => (
         <View key={i.indicator.id} style={s.row} wrap={false}>
-          <View style={{ width: "40%", paddingRight: 8 }}>
-            <Text style={s.bold}>{i.indicator.name}</Text>
-            <Text style={s.sub}>
-              {[second === "sector" ? i.sector.name : i.domain.name, i.latest?.period.label].filter(Boolean).join(" · ")}
-            </Text>
+          <View style={{ width: "40%", paddingRight: 8, flexDirection: "row" }}>
+            <View style={{ width: 12, paddingTop: 1.5 }}>
+              {i.latest ? <VerifiedMark verified={Boolean(i.latest.verified)} /> : null}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.bold}>{i.indicator.name}</Text>
+              <Text style={s.sub}>
+                {[second === "sector" ? i.sector.name : i.domain.name, i.latest?.period.label].filter(Boolean).join(" · ")}
+              </Text>
+            </View>
           </View>
           <Text style={[s.bold, { width: "12%", textAlign: "right" }]}>{valueText(i)}</Text>
           <Text style={{ width: "12%", textAlign: "right", color: MUTED }}>
@@ -368,7 +389,14 @@ function IndicatorTable({ items, second }: { items: IndicatorComputed[]; second:
       ))}
       {items.length === 0 ? (
         <Text style={{ paddingVertical: 6, color: FAINT }}>No indicators reported yet.</Text>
-      ) : null}
+      ) : (
+        <View style={{ marginTop: 5, flexDirection: "row", alignItems: "center", gap: 4 }} wrap={false}>
+          <VerifiedMark verified size={6.5} />
+          <Text style={{ fontSize: 7.5, color: FAINT, marginRight: 8 }}>Verified: approved after review</Text>
+          <VerifiedMark verified={false} size={6.5} />
+          <Text style={{ fontSize: 7.5, color: FAINT }}>Not yet verified</Text>
+        </View>
+      )}
       {noted.map((i) => (
         <Text key={i.indicator.id} style={{ marginTop: 3, fontSize: 7.5, lineHeight: 1.35, color: FAINT }}>
           {i.latest?.source === "override" ? "†" : "*"} {i.indicator.name} ({i.latest?.period.label}):{" "}

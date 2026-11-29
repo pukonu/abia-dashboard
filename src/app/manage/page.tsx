@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  BadgeCheck,
   Database,
   Layers,
   LayoutDashboard,
@@ -216,6 +217,23 @@ export default async function ManagePage() {
             </div>
             <p className="mt-1 text-sm text-zinc-500">
               Let another system publish results into the dashboard through the API.
+            </p>
+          </div>
+          <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-zinc-300" strokeWidth={1.5} />
+        </Link>
+        <Link
+          href="/manage/review"
+          className="card card-pad group flex items-start gap-4 transition-shadow hover:shadow-md"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+            <BadgeCheck className="h-4 w-4" strokeWidth={1.5} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="display text-base font-semibold text-zinc-900 group-hover:underline">
+              Review and approve figures
+            </div>
+            <p className="mt-1 text-sm text-zinc-500">
+              After the review session, approve figures so they carry a verified tick on the dashboard and in the digest.
             </p>
           </div>
           <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-zinc-300" strokeWidth={1.5} />

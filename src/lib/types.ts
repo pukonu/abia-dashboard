@@ -188,6 +188,16 @@ export interface Result {
   updated_at?: string | null;
 }
 
+/** A statewide figure the Super Admin approved: counts while the value is unchanged. */
+export interface ResultVerification {
+  indicator_id: string;
+  time_period_id: string;
+  /** the statewide value that was approved */
+  value: number;
+  verified_by: string | null;
+  verified_at: string | null;
+}
+
 export interface ResultEvidence {
   id: string;
   result_id: string;
@@ -255,6 +265,8 @@ export interface DashboardData {
   indicators: Indicator[];
   timePeriods: TimePeriod[];
   results: Result[];
+  /** Super Admin approvals of statewide figures (empty before migration 26). */
+  verifications: ResultVerification[];
   evidence: ResultEvidence[];
   dashboards: CustomDashboard[];
   dashboardWidgets: DashboardWidget[];

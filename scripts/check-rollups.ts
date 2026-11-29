@@ -15,6 +15,7 @@ const r = (id: string, ind: string, p: string, v: number, extra: Partial<Result>
   nigeria_value: null, target_value: null, ...extra,
 });
 const data: DashboardData = {
+  verifications: [],
   sectors: [{ id: "s1", slug: "health", name: "Health", description: "", icon: "", color: "#000", sort_order: 0 }],
   lgas: [
     { id: "L1", name: "Aba North", zone: "Abia South", population: 100 },

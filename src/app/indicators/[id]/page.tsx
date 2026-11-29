@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { IndicatorTrendChart } from "@/components/charts";
 import { formatIndicatorMetric, IndicatorResultLine } from "@/components/indicator-result-line";
-import { SourceBadge, SourceNote } from "@/components/provenance";
+import { SourceBadge, SourceNote, VerifiedMark } from "@/components/provenance";
 import { DeltaTag, ScoreBadge, ScoreBar, ScoreRing } from "@/components/score";
 import { CardList, Crumbs, PageHeader, RowLink, SectionTitle } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
@@ -187,6 +187,12 @@ export default async function IndicatorPage({
             {levelLabel}
           </span>
           <SourceBadge point={ic.latest} showEntered />
+          {ic.latest && (
+            <span className="inline-flex items-center gap-1 text-xs text-zinc-600">
+              <VerifiedMark point={ic.latest} />
+              {ic.latest.verified ? "Verified" : "Not yet verified"}
+            </span>
+          )}
         </div>
         <p className="mt-2 text-sm text-zinc-600">{collectionSummary}</p>
         {ic.latest && (

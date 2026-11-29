@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { SourceBadge } from "@/components/provenance";
+import { SourceBadge, VerifiedMark } from "@/components/provenance";
 import { fmtValue, type SeriesPoint } from "@/lib/scoring";
 
 type Value = number | string | null | undefined;
@@ -44,7 +44,7 @@ export function IndicatorResultLine({
         {source ? (
           <>
             {" "}
-            <SourceBadge point={source} />
+            <VerifiedMark point={source} /> <SourceBadge point={source} />
           </>
         ) : null}
       </span>

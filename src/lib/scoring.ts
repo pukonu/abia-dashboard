@@ -160,6 +160,16 @@ export interface SeriesPoint {
   enteredBy: string | null;
   updatedAt: string | null;
   overrideNote: string | null;
+  /**
+   * Set when the Super Admin approved this figure and it has not changed
+   * since: who approved it and when. null = not verified.
+   */
+  verified: { by: string | null; at: string | null } | null;
+}
+
+/** Two statewide values are the same figure if they agree to within rounding. */
+export function sameFigure(a: number, b: number): boolean {
+  return Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
 }
 
 export interface IndicatorComputed {
@@ -268,6 +278,13 @@ export function computeDashboard(data: DashboardData): Computed {
   const mdaById = new Map(data.mdas.map((m) => [m.id, m]));
   const lgaById = new Map(data.lgas.map((l) => [l.id, l]));
   const entityById = new Map(data.entities.map((e) => [e.id, e]));
+  // Super Admin approvals, keyed by indicator and period. An approval holds
+  // only while the statewide value is still the one that was approved.
+  const verificationByKey = new Map((data.verifications ?? []).map((v) => [`${v.indicator_id}|${v.time_period_id}`, v]));
+  const verifiedFor = (indicatorId: string, periodId: string, value: number): SeriesPoint["verified"] => {
+    const v = verificationByKey.get(`${indicatorId}|${periodId}`);
+    return v && sameFigure(v.value, value) ? { by: v.verified_by, at: v.verified_at } : null;
+  };
   const totalPopulation = data.lgas.reduce((sum, l) => sum + (l.population > 0 ? l.population : 0), 0);
 
   // Group results by location: statewide, LGA return, or facility record.
@@ -490,6 +507,7 @@ export function computeDashboard(data: DashboardData): Computed {
           enteredBy: manual.entered_by ?? null,
           updatedAt: manual.updated_at ?? null,
           overrideNote: manual.override_note ?? null,
+          verified: verifiedFor(ind.id, periodId, manual.abia_value),
         });
       } else if (rollup) {
         series.push({
@@ -503,6 +521,7 @@ export function computeDashboard(data: DashboardData): Computed {
           enteredBy: null,
           updatedAt: null,
           overrideNote: null,
+          verified: verifiedFor(ind.id, periodId, rollup.value),
         });
       }
     }

@@ -328,6 +328,7 @@ model Indicator {
   entityIndicators  Indicator[]     @relation("IndicatorRollup")
   responsibleMda    Mda?            @relation(fields: [responsibleMdaId], references: [id], onDelete: SetNull)
   results           Result[]
+  verifications ResultVerification[]
 
   @@unique([domainId, name, indicatorScope])
   @@index([stateIndicatorId], map: "idx_indicators_state_indicator")
@@ -342,6 +343,7 @@ model TimePeriod {
   startDate DateTime  @map("start_date") @db.Date
   endDate   DateTime  @map("end_date") @db.Date
   results   Result[]
+  verifications ResultVerification[]
 
   @@unique([frequency, startDate])
   @@map("time_periods")
@@ -377,6 +379,23 @@ model Result {
   // Partial unique indexes (one row per indicator, period and location) and
   // the single-location check live in migration 18 — Prisma can't model them.
   @@map("results")
+}
+
+/// A statewide figure the Super Admin approved ("verified"). It counts only
+/// while the current statewide value for the indicator and period still
+/// equals `value`; see migration 26.
+model ResultVerification {
+  indicatorId  String   @map("indicator_id") @db.Uuid
+  timePeriodId String   @map("time_period_id") @db.Uuid
+  value        Decimal  @db.Decimal
+  verifiedBy   String?  @map("verified_by")
+  verifiedAt   DateTime @default(now()) @map("verified_at") @db.Timestamptz
+
+  indicator  Indicator  @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
+  timePeriod TimePeriod @relation(fields: [timePeriodId], references: [id], onDelete: Cascade)
+
+  @@id([indicatorId, timePeriodId])
+  @@map("result_verifications")
 }
 
 /// Evidence images backing a result, stored in the Supabase Storage

@@ -46,6 +46,7 @@ function unavailableSnapshot(): DashboardData {
     indicators: [],
     timePeriods: [],
     results: [],
+    verifications: [],
     evidence: [],
     dashboards: [],
     dashboardWidgets: [],
@@ -141,7 +142,7 @@ async function readDashboardData(): Promise<DashboardData> {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const [
       sectors, lgas, mdas, entities, thematicAreas, domains, indicators, timePeriods, results, evidence,
-      customDashboards, sectorFacts, facilityDefinitions,
+      customDashboards, sectorFacts, facilityDefinitions, verifications,
     ] = await Promise.all([
       rows<any>("sectors", "sort_order, name"),
       rows<any>("lgas", "name"),
@@ -156,6 +157,8 @@ async function readDashboardData(): Promise<DashboardData> {
       loadCustomDashboards(),
       loadSectorFacts(),
       loadFacilityDefinitions(),
+      // Optional: the table arrives with migration 26; without it nothing is verified.
+      optionalRows<any>("result_verifications", "indicator_id, time_period_id"),
     ]);
     /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -206,6 +209,13 @@ async function readDashboardData(): Promise<DashboardData> {
         entered_by: r.entered_by ?? null,
         override_note: r.override_note ?? null,
         updated_at: r.updated_at ?? null,
+      })),
+      verifications: verifications.map((v) => ({
+        indicator_id: String(v.indicator_id),
+        time_period_id: String(v.time_period_id),
+        value: Number(v.value),
+        verified_by: v.verified_by ?? null,
+        verified_at: v.verified_at == null ? null : new Date(v.verified_at).toISOString(),
       })),
       evidence: evidenceRows,
       dashboards: customDashboards.dashboards,
