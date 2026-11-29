@@ -31,8 +31,13 @@ const INSTRUCTIONS = [
   "If a tool reports that the data is temporarily unavailable, say so and do not estimate figures.",
 ].join(" ");
 
-/** Every v1 tool only reads the dashboard's own published data. */
-const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+/**
+ * Every v1 tool only reads the dashboard's own published data. The title is
+ * repeated inside the annotations because Claude's connector directory reads
+ * the human-readable name from `annotations.title`.
+ */
+const readOnly = (title: string) =>
+  ({ title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }) as const;
 
 const ref = (what: string) => z.string().trim().min(1).max(LIMITS.queryLength).describe(what);
 
@@ -103,7 +108,7 @@ export function createDashboardMcpServer(
       outputSchema: z.object({
         results: z.array(z.object({ id: z.string(), title: z.string(), url: z.string() })),
       }),
-      annotations: READ_ONLY,
+      annotations: readOnly("Search the Abia State Dashboard"),
     },
     // Exactly {results: [...]}: the shape OpenAI's connectors expect.
     async ({ query }) => run((ctx) => ({ ...search(ctx, query) }))
@@ -123,7 +128,7 @@ export function createDashboardMcpServer(
         url: z.string(),
         metadata: z.record(z.string(), z.string()).optional(),
       }),
-      annotations: READ_ONLY,
+      annotations: readOnly("Fetch a dashboard record"),
     },
     async ({ id }) => run((ctx) => ({ ...fetchDocument(ctx, id) }))
   );
@@ -139,7 +144,7 @@ export function createDashboardMcpServer(
       inputSchema: z.object({
         trend_points: z.number().int().min(1).max(40).optional().describe("Quarters of trend to return (default 8)."),
       }),
-      annotations: READ_ONLY,
+      annotations: readOnly("State overview"),
     },
     async ({ trend_points }) => run((ctx) => getStateOverview(ctx, { trend_points }))
   );
@@ -150,7 +155,7 @@ export function createDashboardMcpServer(
       title: "List sectors",
       description:
         "All sectors of the dashboard (e.g. health, education) with slug, score, rating band, change and number of indicators.",
-      annotations: READ_ONLY,
+      annotations: readOnly("List sectors"),
     },
     async () => run((ctx) => listSectors(ctx))
   );
@@ -162,7 +167,7 @@ export function createDashboardMcpServer(
       description:
         "One sector: its score and rating, thematic areas and domains with their scores and weights, headline indicators with latest values, key facts, and the MDAs in the sector.",
       inputSchema: z.object({ sector: ref('Sector slug from list_sectors (e.g. "health"); the name also works.') }),
-      annotations: READ_ONLY,
+      annotations: readOnly("Sector detail"),
     },
     async ({ sector }) => run((ctx) => getSector(ctx, sector))
   );
@@ -191,7 +196,7 @@ export function createDashboardMcpServer(
           .describe(`Page size (default ${LIMITS.listDefault}, max ${LIMITS.listMax}).`),
         offset: z.number().int().min(0).max(100_000).optional().describe("Indicators to skip (default 0)."),
       }),
-      annotations: READ_ONLY,
+      annotations: readOnly("List indicators"),
     },
     async (args) => run((ctx) => listIndicators(ctx, args))
   );
@@ -219,7 +224,7 @@ export function createDashboardMcpServer(
           .optional()
           .describe(`Max LGA or facility rows (default ${LIMITS.breakdownDefault}).`),
       }),
-      annotations: READ_ONLY,
+      annotations: readOnly("Indicator detail"),
     },
     async ({ id, series_limit, breakdown_limit }) =>
       run((ctx) => getIndicator(ctx, id.replace(/^indicator:/, ""), { series_limit, breakdown_limit }))
@@ -233,7 +238,7 @@ export function createDashboardMcpServer(
       title: "List LGAs",
       description:
         "Abia's Local Government Areas with zone, population, composite score, rating band and number of facilities, best score first.",
-      annotations: READ_ONLY,
+      annotations: readOnly("List LGAs"),
     },
     async () => run((ctx) => listLgas(ctx))
   );
@@ -254,7 +259,7 @@ export function createDashboardMcpServer(
           .optional()
           .describe(`Max indicators and facilities (default ${LIMITS.breakdownDefault}).`),
       }),
-      annotations: READ_ONLY,
+      annotations: readOnly("LGA detail"),
     },
     async ({ lga, limit }) => run((ctx) => getLga(ctx, lga.replace(/^lga:/, ""), { limit }))
   );
@@ -266,7 +271,7 @@ export function createDashboardMcpServer(
       description:
         "Ministries, departments and agencies with id, abbreviation, sector, number of facilities and score. Optionally filter by sector.",
       inputSchema: z.object({ sector: ref("Sector slug to filter by.").optional() }),
-      annotations: READ_ONLY,
+      annotations: readOnly("List MDAs"),
     },
     async ({ sector }) => run((ctx) => listMdas(ctx, { sector }))
   );
@@ -287,7 +292,7 @@ export function createDashboardMcpServer(
           .optional()
           .describe(`Max indicators and facilities (default ${LIMITS.breakdownDefault}).`),
       }),
-      annotations: READ_ONLY,
+      annotations: readOnly("MDA detail"),
     },
     async ({ mda, limit }) => run((ctx) => getMda(ctx, mda.replace(/^mda:/, ""), { limit }))
   );
@@ -300,7 +305,7 @@ export function createDashboardMcpServer(
       title: "Explain the scoring method",
       description:
         "How dashboard scores are calculated: 0–100 against target, higher/lower-is-better rules, weighted roll-ups, rating bands (95/70/50), how missing data is treated, LGA and facility roll-up methods, and manual overrides.",
-      annotations: READ_ONLY,
+      annotations: readOnly("Explain the scoring method"),
     },
     // The method is fixed, so this answers even when the database cannot be read.
     async () => guarded(async () => explainScoring(publicBaseUrl()))
