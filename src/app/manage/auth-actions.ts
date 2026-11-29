@@ -4,7 +4,15 @@ import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireSuperAdmin } from "@/lib/manage-access";
-import { getMicrosoftSsoConfig, MICROSOFT_PROVIDER, SSO_NEXT_COOKIE } from "@/lib/microsoft-sso";
+import {
+  beginSsoFlow,
+  encodeSsoFlow,
+  getMicrosoftSsoConfig,
+  MICROSOFT_PROVIDER,
+  SSO_CALLBACK_PATH,
+  SSO_FLOW_COOKIE,
+  SSO_FLOW_MAX_AGE_SECONDS,
+} from "@/lib/microsoft-sso";
 import { safeManagePath } from "@/lib/safe-next";
 import { createServerSupabase, isAuthConfigured } from "@/lib/supabase-auth";
 import { getAdminClient } from "@/lib/supabase-admin";
@@ -80,17 +88,19 @@ async function siteOrigin(): Promise<string | null> {
 }
 
 /**
- * Starts "Sign in with Microsoft": sends the browser to Microsoft through
- * Supabase Auth (PKCE). Microsoft returns to `/auth/callback`, which finishes
- * the sign-in and applies the tenant rule.
+ * Starts "Sign in with Microsoft": sends the browser to the organisation's
+ * Microsoft sign-in page (authorization-code flow with PKCE). Microsoft returns
+ * to `/auth/callback` on this site, which finishes the sign-in.
  */
 export async function signInWithMicrosoft(formData: FormData) {
   const next = safeManagePath(asString(formData.get("next")));
   const backWith = (message: string) => `/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(message)}`;
 
-  if (!isAuthConfigured() || !getMicrosoftSsoConfig()) {
+  const config = getMicrosoftSsoConfig();
+  if (!isAuthConfigured() || !config) {
     redirect(backWith("Microsoft sign-in is not set up for this site yet. Use your email and password."));
   }
+  // Checked first so nobody is sent to Microsoft only to be refused on the way back.
   const enabled = await isMicrosoftProviderEnabled();
   if (enabled === null) {
     redirect(backWith("The sign-in service could not be reached. Try again shortly, or use your email and password."));
@@ -103,35 +113,16 @@ export async function signInWithMicrosoft(formData: FormData) {
     redirect(backWith("Could not work out this site's address to start Microsoft sign-in."));
   }
 
-  let url: string | null = null;
-  try {
-    const supabase = await createServerSupabase();
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: MICROSOFT_PROVIDER,
-      options: {
-        redirectTo: `${origin}/auth/callback`,
-        // Supabase needs the email claim; the account picker lets people on a shared PC choose who they are.
-        scopes: "email",
-        queryParams: { prompt: "select_account" },
-      },
-    });
-    if (!error) url = data.url;
-  } catch {
-    url = null;
-  }
-  if (!url) {
-    redirect(backWith("Could not start Microsoft sign-in. Try again, or use your email and password."));
-  }
-
+  const { flow, authorizeUrl } = beginSsoFlow(config, origin, next);
   const cookieStore = await cookies();
-  cookieStore.set(SSO_NEXT_COOKIE, next, {
+  cookieStore.set(SSO_FLOW_COOKIE, encodeSsoFlow(flow), {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/auth/callback",
-    maxAge: 600,
+    secure: process.env.NODE_ENV === "production" && !origin.startsWith("http://localhost"),
+    path: SSO_CALLBACK_PATH,
+    maxAge: SSO_FLOW_MAX_AGE_SECONDS,
   });
-  redirect(url);
+  redirect(authorizeUrl);
 }
 
 export async function signOutManageUser() {
