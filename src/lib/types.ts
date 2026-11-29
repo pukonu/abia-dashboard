@@ -43,6 +43,10 @@ export interface Mda {
   description: string;
   /** false = disabled: the agency and all it is responsible for are left out everywhere but Manage */
   is_active?: boolean;
+  /** not_complied | in_progress | verified (migration 28); set in Manage → Agency compliance */
+  compliance_status?: string | null;
+  compliance_updated_at?: string | null;
+  compliance_updated_by?: string | null;
 }
 
 export interface Entity {

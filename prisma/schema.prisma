@@ -145,6 +145,10 @@ model Mda {
   description  String?
   /// false = disabled: left out everywhere but Manage (migration 27).
   isActive     Boolean  @default(true) @map("is_active")
+  /// not_complied | in_progress | verified (migration 28, check constraint there).
+  complianceStatus    String    @default("not_complied") @map("compliance_status")
+  complianceUpdatedAt DateTime? @map("compliance_updated_at") @db.Timestamptz
+  complianceUpdatedBy String?   @map("compliance_updated_by")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
   sector       Sector   @relation(fields: [sectorId], references: [id], onDelete: Cascade)
   entities     Entity[]

@@ -4,6 +4,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
+import { complianceGroups, type ComplianceStatus } from "./compliance";
 import { digestWeek } from "./digest-week";
 import { appBaseUrl, EMAIL_NOT_CONFIGURED, isEmailConfigured, sendEmail } from "./email";
 import { WeeklyDigestReport } from "./report-digest";
@@ -43,6 +44,52 @@ async function loadEmailLogo(): Promise<Buffer | null> {
   }
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+}
+
+const COMPLIANCE_COLOUR: Record<ComplianceStatus, { fg: string; bg: string }> = {
+  verified: { fg: "#166534", bg: "#dcfce7" },
+  in_progress: { fg: "#92400e", bg: "#fef3c7" },
+  not_complied: { fg: "#8f1a22", bg: "#fde8ea" },
+};
+
+/** The "Agency compliance" block of the email: three counts, then every agency under its stage. */
+function complianceHtml(
+  groups: Array<{ status: ComplianceStatus; label: string; agencies: string[] }>,
+  total: number
+): string {
+  const counts = groups
+    .map((g) => {
+      const c = COMPLIANCE_COLOUR[g.status];
+      return `<td width="33%" style="padding:10px 8px;background:${c.bg};border-radius:6px;text-align:center;">
+                    <div style="font-size:22px;font-weight:700;color:${c.fg};line-height:1;">${g.agencies.length}</div>
+                    <div style="margin-top:4px;font-family:Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;color:${c.fg};text-transform:uppercase;letter-spacing:0.05em;">${escapeHtml(g.label)}</div>
+                  </td>`;
+    })
+    .join('<td width="8" style="width:8px;"></td>');
+  const lists = groups
+    .filter((g) => g.agencies.length > 0)
+    .map((g) => {
+      const c = COMPLIANCE_COLOUR[g.status];
+      return `<div style="margin-top:14px;font-family:Helvetica,Arial,sans-serif;font-size:12px;font-weight:700;color:${c.fg};text-transform:uppercase;letter-spacing:0.05em;">${escapeHtml(g.label)} (${g.agencies.length})</div>
+              <ul style="margin:6px 0 0;padding-left:18px;font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#3f3f46;line-height:1.55;">
+                ${g.agencies.map((a) => `<li>${escapeHtml(a)}</li>`).join("")}
+              </ul>`;
+    })
+    .join("");
+  return `<div style="margin-top:28px;font-size:16px;font-weight:700;">Agency compliance</div>
+              <p style="margin:8px 0 0;font-family:Helvetica,Arial,sans-serif;font-size:12px;color:#71717a;line-height:1.45;">
+                Where each of the ${total} agencies stands. Verified means the agency has complied and this has been checked.
+              </p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px;">
+                <tr>
+                  ${counts}
+                </tr>
+              </table>
+              ${lists}`;
+}
+
 export function buildDigestEmail(
   c: Computed,
   unsubscribeUrl: string,
@@ -77,12 +124,23 @@ export function buildDigestEmail(
     .sort((a, b) => (a.score ?? 0) - (b.score ?? 0))
     .slice(0, 5);
 
+  // Agency compliance for the Governor: active agencies only (c.data leaves out disabled ones).
+  const compliance = complianceGroups(c.data.mdas, c.data.sectors);
+  const complianceTotal = compliance.reduce((n, g) => n + g.agencies.length, 0);
+  const agencyLabel = (a: (typeof compliance)[number]["agencies"][number]) =>
+    `${a.mda.name}${a.mda.abbreviation ? ` (${a.mda.abbreviation})` : ""}${a.sector ? ` · ${a.sector.name}` : ""}`;
+
   const subject = `Abia Scorecard Digest — ${label}`;
 
   const text = [
     `Abia Scorecard Digest — ${label}`,
     "",
     `State Performance Index: ${stateScore} (${stateRating}, ${stateDelta} vs previous period)`,
+    "",
+    `Agency compliance (${complianceTotal} agencies): ${compliance.map((g) => `${g.label} ${g.agencies.length}`).join(" · ")}`,
+    ...compliance.flatMap((g) =>
+      g.agencies.length === 0 ? [] : [`${g.label}:`, ...g.agencies.map((a) => `• ${agencyLabel(a)}`)]
+    ),
     "",
     "Sector Dashboards in this digest:",
     ...(sectorLines.length > 0 ? sectorLines : ["• No sectors have a Sector Dashboard thematic area marked yet."]),
@@ -101,7 +159,8 @@ export function buildDigestEmail(
 
   const html = `
 <!DOCTYPE html>
-<html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /></head>
 <body style="margin:0;padding:0;background:#f4f4f5;font-family:Georgia,Times,serif;color:#18181b;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:24px 12px;">
     <tr>
@@ -140,6 +199,8 @@ export function buildDigestEmail(
               <div style="margin-top:6px;font-family:Helvetica,Arial,sans-serif;font-size:14px;color:#3f3f46;">
                 ${stateRating} overall · ${stateDelta} vs previous period
               </div>
+
+              ${complianceHtml(compliance.map((g) => ({ status: g.status, label: g.label, agencies: g.agencies.map(agencyLabel) })), complianceTotal)}
 
               <div style="margin-top:28px;font-size:16px;font-weight:700;">Sector Dashboards</div>
               <p style="margin:8px 0 0;font-family:Helvetica,Arial,sans-serif;font-size:12px;color:#71717a;line-height:1.45;">

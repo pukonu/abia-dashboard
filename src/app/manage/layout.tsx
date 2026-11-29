@@ -49,6 +49,14 @@ export default async function ManageLayout({
           )}
           {isSuperAdmin && (
           <Link
+            href="/manage/compliance"
+            className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50"
+          >
+            Agency compliance
+          </Link>
+          )}
+          {isSuperAdmin && (
+          <Link
             href="/manage/review"
             className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50"
           >
