@@ -1,6 +1,6 @@
 import { renderToBuffer } from "@react-pdf/renderer";
 import { loadDashboardData } from "@/lib/datasource";
-import { WeeklyDigestReport } from "@/lib/report";
+import { WeeklyDigestReport } from "@/lib/report-digest";
 import { computeDashboard } from "@/lib/scoring";
 
 /** Preview / download the combined weekly digest PDF (state + all sectors). */

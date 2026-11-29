@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { appBaseUrl, EMAIL_NOT_CONFIGURED, isEmailConfigured, sendEmail } from "./email";
-import { WeeklyDigestReport } from "./report";
+import { WeeklyDigestReport } from "./report-digest";
 import { computeDashboard, delta, fmt, ratingFor, type Computed } from "./scoring";
 import { isSectorDashboardThematic } from "./sector-dashboard";
 import { getAdminClient } from "./supabase-admin";
