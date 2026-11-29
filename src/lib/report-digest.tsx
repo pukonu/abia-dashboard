@@ -6,8 +6,9 @@
  * with red reserved for "Off track", so it reads in black and white. Ratings
  * are shown as a four-block meter plus the word, never by colour alone.
  *
- * Uses the PDF's built-in Times and Helvetica, so stick to glyphs they have
- * (no arrows, no box-drawing characters, hyphen instead of a minus sign).
+ * Set in Source Serif 4 (headings, figures) and Inter (everything else), both
+ * SIL Open Font License, embedded from public/fonts/pdf. Only the Latin subset
+ * is embedded, so stick to its glyphs (no arrows or box-drawing characters).
  */
 import { join } from "node:path";
 import { Document, Font, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
@@ -23,6 +24,13 @@ export const DIGEST_NAME = "Abia Scorecard Digest";
 Font.registerHyphenationCallback((word) => [word]);
 
 const LOGO_PATH = join(process.cwd(), "public", "abia-logo-print.png");
+
+const FONT_DIR = join(process.cwd(), "public", "fonts", "pdf");
+// One family name per file, so a style picks its weight by name alone.
+Font.register({ family: "DigestSans", src: join(FONT_DIR, "inter-latin-400-normal.woff") });
+Font.register({ family: "DigestSans-Bold", src: join(FONT_DIR, "inter-latin-600-normal.woff") });
+Font.register({ family: "DigestSerif", src: join(FONT_DIR, "source-serif-4-latin-400-normal.woff") });
+Font.register({ family: "DigestSerif-Bold", src: join(FONT_DIR, "source-serif-4-latin-600-normal.woff") });
 
 const INK = "#14181f";
 const BODY = "#2b313c";
@@ -41,7 +49,7 @@ const s = StyleSheet.create({
     paddingTop: 66,
     paddingBottom: 56,
     paddingHorizontal: 42,
-    fontFamily: "Helvetica",
+    fontFamily: "DigestSans",
     fontSize: 9,
     color: INK,
   },
@@ -56,7 +64,7 @@ const s = StyleSheet.create({
     paddingBottom: 8,
     borderBottom: `0.75 solid ${INK}`,
   },
-  runningTitle: { flex: 1, fontFamily: "Helvetica-Bold", fontSize: 8, letterSpacing: 1.1, textTransform: "uppercase" },
+  runningTitle: { flex: 1, fontFamily: "DigestSans-Bold", fontSize: 8, letterSpacing: 1.1, textTransform: "uppercase" },
   footer: {
     position: "absolute",
     bottom: 26,
@@ -69,10 +77,10 @@ const s = StyleSheet.create({
     fontSize: 8,
     color: FAINT,
   },
-  kicker: { fontFamily: "Helvetica-Bold", fontSize: 8, letterSpacing: 1.5, textTransform: "uppercase", color: ABIA_RED },
-  headline: { marginTop: 7, fontFamily: "Times-Bold", fontSize: 19, lineHeight: 1.22, color: INK },
+  kicker: { fontFamily: "DigestSans-Bold", fontSize: 8, letterSpacing: 1.5, textTransform: "uppercase", color: ABIA_RED },
+  headline: { marginTop: 7, fontFamily: "DigestSerif-Bold", fontSize: 19, lineHeight: 1.22, color: INK },
   h2Row: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", paddingBottom: 6 },
-  h2: { fontFamily: "Times-Bold", fontSize: 13, color: INK },
+  h2: { fontFamily: "DigestSerif-Bold", fontSize: 13, color: INK },
   h2Note: { fontSize: 8, color: MUTED },
   section: { marginTop: 20 },
   headRow: {
@@ -82,12 +90,12 @@ const s = StyleSheet.create({
     borderTop: `1.1 solid ${INK}`,
     borderBottom: `0.75 solid ${INK}`,
   },
-  headCell: { fontFamily: "Helvetica-Bold", fontSize: 7.5, letterSpacing: 0.6, textTransform: "uppercase", color: MUTED },
+  headCell: { fontFamily: "DigestSans-Bold", fontSize: 7.5, letterSpacing: 0.6, textTransform: "uppercase", color: MUTED },
   row: { flexDirection: "row", alignItems: "center", paddingVertical: 5.5, borderBottom: `0.75 solid ${RULE_SOFT}` },
-  bold: { fontFamily: "Helvetica-Bold" },
+  bold: { fontFamily: "DigestSans-Bold" },
   sub: { marginTop: 1.5, fontSize: 7.5, color: FAINT },
-  label: { fontFamily: "Helvetica-Bold", fontSize: 7.5, letterSpacing: 0.6, textTransform: "uppercase", color: MUTED },
-  kpiValue: { fontFamily: "Times-Bold", fontSize: 25, lineHeight: 1, color: INK },
+  label: { fontFamily: "DigestSans-Bold", fontSize: 7.5, letterSpacing: 0.6, textTransform: "uppercase", color: MUTED },
+  kpiValue: { fontFamily: "DigestSerif-Bold", fontSize: 25, lineHeight: 1, color: INK },
   kpiNote: { marginTop: 4, fontSize: 8, lineHeight: 1.35, color: MUTED },
 });
 
@@ -231,7 +239,7 @@ function Footer({ week }: { week: string }) {
   return (
     <View style={s.footer} fixed>
       <Text>Source: Abia State Executive Dashboard · dashboard.abiaworkspace.com · Generated {week}</Text>
-      <Text style={{ fontFamily: "Helvetica-Bold", color: INK }} render={({ pageNumber }) => `${pageNumber}`} />
+      <Text style={{ fontFamily: "DigestSans-Bold", color: INK }} render={({ pageNumber }) => `${pageNumber}`} />
     </View>
   );
 }
@@ -262,7 +270,7 @@ function Rating({ score, width }: { score: number | null; width: string | number
   return (
     <View style={{ width, flexDirection: "row", alignItems: "center", gap: 6, paddingRight: 6 }}>
       <Meter score={score} />
-      <Text style={{ color: toneFor(score), fontFamily: off ? "Helvetica-Bold" : "Helvetica" }}>
+      <Text style={{ color: toneFor(score), fontFamily: off ? "DigestSans-Bold" : "DigestSans" }}>
         {ratingFor(score).label}
       </Text>
     </View>
@@ -316,7 +324,7 @@ function RatingKey() {
       {items.map((item) => (
         <View key={item.text} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
           <Meter score={item.score} />
-          <Text style={{ fontSize: 8, color: toneFor(item.score), fontFamily: item.score < 50 ? "Helvetica-Bold" : "Helvetica" }}>
+          <Text style={{ fontSize: 8, color: toneFor(item.score), fontFamily: item.score < 50 ? "DigestSans-Bold" : "DigestSans" }}>
             {item.text}
           </Text>
         </View>
@@ -415,12 +423,12 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
   return (
     <Document title={`${DIGEST_NAME} — ${week}`} author="Government of Abia State">
       {/* Cover */}
-      <Page size="A4" style={{ fontFamily: "Helvetica", color: INK, fontSize: 9 }}>
+      <Page size="A4" style={{ fontFamily: "DigestSans", color: INK, fontSize: 9 }}>
         <View style={{ height: 8, backgroundColor: ABIA_RED }} />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 42, paddingHorizontal: 48 }}>
           <Seal size={54} />
           <View>
-            <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 9, letterSpacing: 1.6, textTransform: "uppercase" }}>
+            <Text style={{ fontFamily: "DigestSans-Bold", fontSize: 9, letterSpacing: 1.6, textTransform: "uppercase" }}>
               The Government of Abia State
             </Text>
             <Text style={{ marginTop: 4, fontSize: 9, color: MUTED }}>Executive Dashboard</Text>
@@ -428,15 +436,15 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
         </View>
 
         <View style={{ paddingTop: 118, paddingHorizontal: 48 }}>
-          <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 10, letterSpacing: 2.2, textTransform: "uppercase", color: ABIA_RED }}>
+          <Text style={{ fontFamily: "DigestSans-Bold", fontSize: 10, letterSpacing: 2.2, textTransform: "uppercase", color: ABIA_RED }}>
             Weekly performance digest
           </Text>
-          <Text style={{ marginTop: 16, fontFamily: "Times-Bold", fontSize: 60, lineHeight: 1, color: INK }}>
+          <Text style={{ marginTop: 16, fontFamily: "DigestSerif-Bold", fontSize: 60, lineHeight: 1, color: INK }}>
             Abia Scorecard
           </Text>
-          <Text style={{ fontFamily: "Times-Bold", fontSize: 60, lineHeight: 1, color: INK }}>Digest</Text>
-          <View style={{ marginTop: 20, width: 66, height: 3, backgroundColor: INK }} />
-          <Text style={{ marginTop: 18, width: 390, fontFamily: "Times-Roman", fontSize: 16, lineHeight: 1.4, color: BODY }}>
+          <Text style={{ fontFamily: "DigestSerif-Bold", fontSize: 60, lineHeight: 1, color: INK }}>Digest</Text>
+          <View style={{ marginTop: 30, width: 66, height: 3, backgroundColor: INK }} />
+          <Text style={{ marginTop: 18, width: 390, fontFamily: "DigestSerif", fontSize: 16, lineHeight: 1.4, color: BODY }}>
             How Abia State is performing against its targets this week, sector by sector and local government by
             local government.
           </Text>
@@ -459,9 +467,9 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
             ].map((item) => (
               <View key={item.label} style={{ width: "33.33%", paddingRight: 12 }}>
                 <Text style={s.label}>{item.label}</Text>
-                <Text style={{ marginTop: 6, fontFamily: "Times-Bold", fontSize: 16 }}>
+                <Text style={{ marginTop: 6, fontFamily: "DigestSerif-Bold", fontSize: 16 }}>
                   {item.value}
-                  {item.note ? <Text style={{ fontFamily: "Helvetica", fontSize: 9, color: MUTED }}> {item.note}</Text> : null}
+                  {item.note ? <Text style={{ fontFamily: "DigestSans", fontSize: 9, color: MUTED }}> {item.note}</Text> : null}
                 </Text>
               </View>
             ))}
@@ -540,11 +548,14 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
         </View>
 
         <RatingKey />
+        <Footer week={week} />
+      </Page>
 
-        <View style={s.section} break>
-          <SectionHead title="Indicators requiring attention" note="The lowest-scoring Sector Dashboard indicators statewide" />
-          <IndicatorTable items={attention} second="sector" />
-        </View>
+      {/* Its own page: a forced break inside the overview left a blank page when the overview filled its sheet. */}
+      <Page size="A4" style={s.page}>
+        <RunningHead week={week} />
+        <SectionHead title="Indicators requiring attention" note="The lowest-scoring Sector Dashboard indicators statewide" />
+        <IndicatorTable items={attention} second="sector" />
         <Footer week={week} />
       </Page>
 
@@ -573,7 +584,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
             <View style={{ marginTop: 16, flexDirection: "row", paddingVertical: 12, borderTop: `0.75 solid ${RULE}`, borderBottom: `0.75 solid ${RULE}` }}>
               <View style={{ width: 138, paddingRight: 14, borderRight: `0.75 solid ${RULE}` }}>
                 <Text style={s.label}>Sector Dashboard score</Text>
-                <Text style={{ marginTop: 6, fontFamily: "Times-Bold", fontSize: 38, lineHeight: 1, color: INK }}>
+                <Text style={{ marginTop: 6, fontFamily: "DigestSerif-Bold", fontSize: 38, lineHeight: 1, color: INK }}>
                   {scoreText(score)}
                 </Text>
                 <View style={{ marginTop: 6 }}>
@@ -594,7 +605,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
                 ) : (
                   points.map((point, n) => (
                     <View key={n} style={{ marginTop: 7, flexDirection: "row" }}>
-                      <Text style={{ width: 14, fontFamily: "Times-Bold", fontSize: 10, color: ABIA_RED }}>{n + 1}</Text>
+                      <Text style={{ width: 14, fontFamily: "DigestSerif-Bold", fontSize: 10, color: ABIA_RED }}>{n + 1}</Text>
                       <Text style={{ flex: 1, fontSize: 9.5, lineHeight: 1.4, color: BODY }}>{point}</Text>
                     </View>
                   ))
