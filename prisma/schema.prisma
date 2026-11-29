@@ -470,3 +470,14 @@ model ApiKey {
   @@index([userId], map: "idx_api_keys_user")
   @@map("api_keys")
 }
+
+/// Daily tool-call counters for the public MCP connector (migration 23).
+/// bucket: "total", "client:<product>" or "ip:<hash>"; see src/lib/mcp/limits.ts.
+model McpUsageDaily {
+  day    DateTime @db.Date
+  bucket String
+  calls  Int      @default(0)
+
+  @@id([day, bucket])
+  @@map("mcp_usage_daily")
+}

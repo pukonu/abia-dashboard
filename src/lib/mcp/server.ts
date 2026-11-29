@@ -51,9 +51,14 @@ function fail(err: unknown): CallToolResult {
 
 /**
  * Builds the MCP server. `loadContext` supplies the public dataset for each
- * tool call (cached by the route; injected directly by tests).
+ * tool call (cached by the route; injected directly by tests). `allowCall`,
+ * when given, runs before every tool call and returns a message to refuse it
+ * with (the daily limits in ./limits.ts) or null to let it run.
  */
-export function createDashboardMcpServer(loadContext: () => Promise<McpContext>): McpServer {
+export function createDashboardMcpServer(
+  loadContext: () => Promise<McpContext>,
+  allowCall?: () => Promise<string | null>
+): McpServer {
   const server = new McpServer(
     {
       name: SERVER_NAME,
@@ -64,15 +69,20 @@ export function createDashboardMcpServer(loadContext: () => Promise<McpContext>)
     { instructions: INSTRUCTIONS }
   );
 
-  /** Runs a query against the current dataset and wraps the outcome as a tool result. */
-  const run = async (query: (ctx: McpContext) => Record<string, unknown>): Promise<CallToolResult> => {
+  /** Wraps a tool body: refuses it when the daily allowance is spent, and turns failures into tool errors. */
+  const guarded = async (body: () => Promise<Record<string, unknown>>): Promise<CallToolResult> => {
     try {
-      const ctx = await loadContext();
-      return ok(query(ctx));
+      const refusal = allowCall ? await allowCall() : null;
+      if (refusal) return { content: [{ type: "text", text: refusal }], isError: true };
+      return ok(await body());
     } catch (err) {
       return fail(err);
     }
   };
+
+  /** Runs a query against the current dataset and wraps the outcome as a tool result. */
+  const run = (query: (ctx: McpContext) => Record<string, unknown>): Promise<CallToolResult> =>
+    guarded(async () => query(await loadContext()));
 
   /* ---- search / fetch: the pair ChatGPT deep research and company knowledge look for ---- */
 
@@ -95,14 +105,8 @@ export function createDashboardMcpServer(loadContext: () => Promise<McpContext>)
       }),
       annotations: READ_ONLY,
     },
-    async ({ query }) => {
-      try {
-        // Exactly {results: [...]}: the shape OpenAI's connectors expect.
-        return ok({ ...search(await loadContext(), query) });
-      } catch (err) {
-        return fail(err);
-      }
-    }
+    // Exactly {results: [...]}: the shape OpenAI's connectors expect.
+    async ({ query }) => run((ctx) => ({ ...search(ctx, query) }))
   );
 
   server.registerTool(
@@ -121,13 +125,7 @@ export function createDashboardMcpServer(loadContext: () => Promise<McpContext>)
       }),
       annotations: READ_ONLY,
     },
-    async ({ id }) => {
-      try {
-        return ok({ ...fetchDocument(await loadContext(), id) });
-      } catch (err) {
-        return fail(err);
-      }
-    }
+    async ({ id }) => run((ctx) => ({ ...fetchDocument(ctx, id) }))
   );
 
   /* ---- state and sectors ---- */
@@ -305,7 +303,7 @@ export function createDashboardMcpServer(loadContext: () => Promise<McpContext>)
       annotations: READ_ONLY,
     },
     // The method is fixed, so this answers even when the database cannot be read.
-    async () => ok(explainScoring(publicBaseUrl()))
+    async () => guarded(async () => explainScoring(publicBaseUrl()))
   );
 
   return server;

@@ -1,12 +1,13 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { getContext, publicBaseUrl } from "@/lib/mcp/context";
+import { consumeAllowance, identifyCaller } from "@/lib/mcp/limits";
 import { SERVER_NAME, SERVER_VERSION, createDashboardMcpServer } from "@/lib/mcp/server";
 
 /**
  * Remote MCP (Model Context Protocol) endpoint for the Abia State Dashboard,
  * so the dashboard can be added as a connector in Claude, ChatGPT and other
  * MCP clients. Streamable HTTP, stateless: every POST is served by a fresh
- * server instance, so it runs on serverless hosting with no sessions.
+ * server instance, with no sessions to keep.
  *
  * v1 is public and read-only, like /api/snapshot — it serves only published
  * data (see src/lib/mcp/context.ts). Setup and the tool list: docs/mcp.md.
@@ -28,11 +29,16 @@ const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Max-Age": "86400",
 };
 
-const handler = createMcpHandler(() => createDashboardMcpServer(getContext), {
-  // Default response mode: a single JSON body per call, since no tool emits
-  // progress or logs — nothing holds a stream open on serverless hosting.
-  onerror: (error) => console.error("MCP request error:", error.message),
-});
+// A fresh server per request; each tool call is first counted against the
+// daily limits for whoever sent this request (src/lib/mcp/limits.ts).
+const handler = createMcpHandler(
+  ({ requestInfo }) => createDashboardMcpServer(getContext, () => consumeAllowance(identifyCaller(requestInfo))),
+  {
+    // Default response mode: a single JSON body per call, since no tool emits
+    // progress or logs — nothing holds a stream open.
+    onerror: (error) => console.error("MCP request error:", error.message),
+  }
+);
 
 function withCors(response: Response): Response {
   const headers = new Headers(response.headers);

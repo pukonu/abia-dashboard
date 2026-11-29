@@ -68,7 +68,47 @@ missing database for "no data reported". No figures are ever substituted.
 | LGA / facility rows | 50 by default, 200 at most |
 | Dataset cache | 5 minutes per server instance (re-checked every 15 seconds while the database is unreachable) |
 
-There is no rate limiting in v1; see "Next steps".
+### Daily limits
+
+The connector has no sign-in, so it is protected by daily caps on **tool
+calls**. A day runs midnight to midnight Nigerian time (WAT).
+
+| Limit | Default | Setting |
+| --- | --- | --- |
+| Everyone together | 5,000 calls a day | `MCP_DAILY_CALL_LIMIT` |
+| Any one product: Claude, ChatGPT, or everything else | 60% of the total (3,000) | `MCP_DAILY_CLIENT_SHARE` |
+| One address calling directly (scripts, Claude Code, API users) | 250 calls a day | `MCP_DAILY_CALL_LIMIT_PER_IP` |
+
+- **Calls are not questions.** One question to an assistant usually takes
+  three to six tool calls, so 5,000 calls is roughly 1,000 questions and 250
+  roughly 50. The server only ever sees tool calls.
+- **What counts**: every `tools/call`. Connecting and listing tools are free.
+- **When a limit is reached** the tool returns an error the assistant can
+  read out: the limit, that it resets at midnight Nigerian time, and the
+  website address. A refused call does not use up anyone else's allowance.
+- **There is no per-person limit inside Claude or ChatGPT**, and there cannot
+  be without sign-in: those products call from their own servers, a few
+  addresses shared by all their users, and send no user identity. They are
+  recognised by the addresses Anthropic and OpenAI publish (OpenAI's list is
+  fetched daily; `MCP_PLATFORM_CIDRS` adds more) and capped as a product
+  instead. Per-person limits need OAuth; see "Next steps".
+- **Storage**: table `mcp_usage_daily` (migration `23_mcp_usage`), one row per
+  day and counter. Direct callers are stored as a salted hash of their address
+  that changes every day; no address is kept. Rows are deleted after 60 days.
+- **If the counters cannot be updated** (database down, or migration 23 not
+  applied) calls are allowed and the server logs that limits are not being
+  enforced. The caps are a courtesy limit on a public read-only service, not a
+  security boundary.
+- **Client addresses** are taken from `X-Real-IP`, or the last entry of
+  `X-Forwarded-For`, as set by the host nginx.
+
+To see today's usage:
+
+```sql
+select bucket, calls from mcp_usage_daily
+where day = (now() at time zone 'Africa/Lagos')::date and bucket not like 'ip:%'
+order by bucket;
+```
 
 ## What is deliberately not exposed
 
@@ -266,7 +306,13 @@ what the public site already shows. To restrict or meter it later:
   helpers (`requireBearerAuth`, `oauthMetadataResponse`).
 - *Origin checks.* Once credentials exist, replace the `*` CORS policy with
   an allow-list and validate `Origin` (`originValidationResponse` in the SDK).
-- *Rate limiting.* Add it at the host or CDN, or per API key.
+- *Per-person limits.* The daily caps above cannot tell one Claude or
+  ChatGPT user from another. With OAuth sign-in, add a counter per signed-in
+  identity in `src/lib/mcp/limits.ts` (the `authInfo` passed to the server
+  factory identifies the caller) and the "50 questions a person" style of
+  limit becomes possible.
+- *Burst limiting.* The caps are daily. A per-second limit, if ever needed,
+  belongs in the host nginx (`limit_req`).
 
 **Write tools.** A publishing tool (for example submitting a result) must
 authenticate with the same API keys as the REST API (`src/lib/api-keys.ts`),
@@ -290,6 +336,9 @@ Verified on 29 November 2026:
 - Claude Code connected to a local copy of the server and answered questions
   through the tools.
 - `next build` compiles the route.
+- The daily limits: 36 checks, including the real SQL and the route against a
+  throwaway Postgres (caps, product shares, forged headers, the fail-open
+  path, and 40 simultaneous calls all being counted).
 
 Not yet verified: a connector added in claude.ai or ChatGPT (both need the
 deployed URL), the OpenAI and Anthropic API integrations, the deployed route
