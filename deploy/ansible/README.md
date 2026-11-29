@@ -11,7 +11,7 @@ It replaces AWS Amplify for both apps once DNS is switched (see Route 53 below).
 | File | What | Template |
 |---|---|---|
 | `deploy/ansible/.env` | Where and how to deploy: host, SSH user, key path, server folder, both domains, port, memory cap | `.env.example` |
-| `deploy/ansible/.env.production` | The web app's production env (Supabase, SendGrid, Gemini, `CRON_SECRET`…) | `webapp/.env.example` |
+| `deploy/ansible/.env.production` | The web app's production env (Supabase, Amazon SES, Gemini, `CRON_SECRET`…) | `webapp/.env.example` |
 
 `group_vars/all.yml` reads `.env` with Ansible's `ini` lookup, so plain `ansible-playbook`
 works without exporting anything. `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_PWA_URL` are always
@@ -28,13 +28,42 @@ current Amplify console env):
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-side admin access (`/manage`, uploads, PWA config) |
 | `NEXT_PUBLIC_EVIDENCE_BUCKET` | Storage bucket for evidence files (default `evidence`; also the PWA's) |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | AI chat |
-| `SENDGRID_API_KEY`, `DIGEST_FROM_EMAIL` | Weekly digest email |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SES_REGION`, `DIGEST_FROM_EMAIL` | Weekly digest email through Amazon SES (see "Email (Amazon SES)" below) |
 | `CRON_SECRET` | Protects `/api/cron/weekly-digest` (must match the EventBridge connection) |
 | `PWA_LOCAL_ORIGINS` | Optional: extra origins allowed to call AI chat (local dev) |
 | `DATABASE_URL`, `DIRECT_URL` | Not read by the running app (Prisma CLI only); harmless to include |
 
 There is no second env file for the PWA. Its build env is derived from `.env.production`
 during the deploy.
+
+### Email (Amazon SES)
+
+The weekly digest is sent with the SES API v2 (`SendEmail`). On this host the plain
+`AWS_*` names work: the app container gets them from `.env.production` and the AWS SDK
+reads them. `AWS_SES_REGION` is the region where the sender identity is verified
+(default `eu-west-1`). The `SES_ACCESS_KEY_ID` / `SES_SECRET_ACCESS_KEY` / `SES_REGION`
+spellings exist only for Amplify, which rejects names starting with `AWS`; they are not
+needed here, and they win if both are set.
+
+The app only reads keys from the environment. It does not use an EC2 instance role: with
+no keys set, Manage → Digests reports that email is not configured.
+
+Before the first send, in the AWS console, in that region (the app cannot do these):
+
+1. **Verify the sender.** SES → Identities → create the domain identity
+   `abiaworkspace.com` (or only the address `noreply@abiaworkspace.com`).
+2. **Add the DKIM records** SES shows (three CNAMEs for Easy DKIM) to the domain's DNS,
+   and wait for the identity to read "Verified".
+3. **Leave the SES sandbox.** SES → Account dashboard → Request production access. In
+   the sandbox only verified addresses receive mail, and sending is capped at 200
+   messages a day and 1 a second, so real subscribers would get nothing.
+4. **Create an IAM user for sending only**, with an access key and a policy limited to
+   `ses:SendEmail` and `ses:SendRawEmail` on that identity's ARN
+   (`arn:aws:ses:<region>:<account-id>:identity/abiaworkspace.com`), optionally with the
+   condition `ses:FromAddress = noreply@abiaworkspace.com`. Put its key in
+   `.env.production`, then `make redeploy`.
+
+Check it with Manage → Digests → send test digest.
 
 ## Why it's built this way
 
@@ -88,7 +117,7 @@ make deploy-logs      # last 100 lines of the web log
 make deploy-amplify   # the old Amplify release trigger (AMPLIFY_APP_ID=…), until cut-over
 ```
 
-`make redeploy` is for server-side values (SendGrid, Gemini, `CRON_SECRET`, the service role
+`make redeploy` is for server-side values (the SES keys, Gemini, `CRON_SECRET`, the service role
 key) or `DEPLOY_*` settings. `NEXT_PUBLIC_*` values are built into the app, so changing
 those needs `make deploy`.
 

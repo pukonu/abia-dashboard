@@ -2,7 +2,7 @@
  * Weekly digest: build the combined PDF, email body, and deliver to subscribers.
  */
 import { renderToBuffer } from "@react-pdf/renderer";
-import { appBaseUrl, isEmailConfigured, sendEmail } from "./email";
+import { appBaseUrl, EMAIL_NOT_CONFIGURED, isEmailConfigured, sendEmail } from "./email";
 import { WeeklyDigestReport } from "./report";
 import { computeDashboard, delta, fmt, ratingFor, type Computed } from "./scoring";
 import { isSectorDashboardThematic } from "./sector-dashboard";
@@ -212,7 +212,7 @@ export async function sendWeeklyDigest(options?: {
   onlyEmails?: string[];
 }): Promise<DigestSendResult> {
   if (!isEmailConfigured()) {
-    return { total: 0, sent: 0, failed: [], skippedReason: "Email is not configured (SENDGRID_API_KEY)." };
+    return { total: 0, sent: 0, failed: [], skippedReason: `Email is not configured. ${EMAIL_NOT_CONFIGURED}` };
   }
 
   const admin = getAdminClient();

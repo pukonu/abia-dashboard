@@ -81,8 +81,12 @@ export default async function ManageSubscriptionsPage({
 
       {!emailReady && (
         <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Email delivery needs <code className="rounded bg-amber-100 px-1">SENDGRID_API_KEY</code> in{" "}
-          <code className="rounded bg-amber-100 px-1">.env</code>. Mail is sent from{" "}
+          Email delivery needs Amazon SES credentials:{" "}
+          <code className="rounded bg-amber-100 px-1">AWS_ACCESS_KEY_ID</code> and{" "}
+          <code className="rounded bg-amber-100 px-1">AWS_SECRET_ACCESS_KEY</code> in{" "}
+          <code className="rounded bg-amber-100 px-1">.env</code> (on Amplify,{" "}
+          <code className="rounded bg-amber-100 px-1">SES_ACCESS_KEY_ID</code> and{" "}
+          <code className="rounded bg-amber-100 px-1">SES_SECRET_ACCESS_KEY</code>). Mail is sent from{" "}
           <code className="rounded bg-amber-100 px-1">noreply@abiaworkspace.com</code>. Subscriptions can
           still be collected.
         </div>

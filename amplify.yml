@@ -12,7 +12,10 @@ frontend:
         # server-side secrets at RUNTIME (SSR lambda), so bake them into
         # .env.production during the build or process.env comes back empty
         # in API routes (e.g. /api/pwa-config fails open to nulls).
-        - env | grep -E '^(SUPABASE_SERVICE_ROLE_KEY|GEMINI_API_KEY|GEMINI_MODEL|SENDGRID_API_KEY|DIGEST_FROM_EMAIL|CRON_SECRET|MICROSOFT_SSO_CLIENT_ID|MICROSOFT_SSO_CLIENT_SECRET|MICROSOFT_SSO_ALLOWED_TENANT_IDS|MICROSOFT_SSO_ALLOWED_DOMAINS|MICROSOFT_SSO_ALLOW_PERSONAL_ACCOUNTS)=' >> .env.production || true
+        # Email: Amplify rejects custom variable names starting with "AWS", so
+        # the SES credentials are set as SES_ACCESS_KEY_ID / SES_SECRET_ACCESS_KEY
+        # / SES_REGION here (src/lib/email.ts accepts both spellings).
+        - env | grep -E '^(SUPABASE_SERVICE_ROLE_KEY|GEMINI_API_KEY|GEMINI_MODEL|SES_ACCESS_KEY_ID|SES_SECRET_ACCESS_KEY|SES_REGION|DIGEST_FROM_EMAIL|CRON_SECRET|MICROSOFT_SSO_CLIENT_ID|MICROSOFT_SSO_CLIENT_SECRET|MICROSOFT_SSO_ALLOWED_TENANT_IDS|MICROSOFT_SSO_ALLOWED_DOMAINS|MICROSOFT_SSO_ALLOW_PERSONAL_ACCOUNTS)=' >> .env.production || true
         - yarn build
   artifacts:
     baseDirectory: .next
