@@ -23,7 +23,7 @@ export type DigestSubscriber = {
 
 function deltaLabel(pair: { score: number | null; prevScore: number | null }): string {
   const d = delta(pair);
-  if (d == null) return "—";
+  if (d == null) return "0";
   if (Math.abs(d) < 0.05) return "steady";
   return `${d > 0 ? "+" : "−"}${fmt(Math.abs(d), 1)} pts`;
 }
@@ -97,7 +97,7 @@ export function buildDigestEmail(
   logoSrc: string = `${appBaseUrl()}/${EMAIL_LOGO_FILE}`
 ): { subject: string; html: string; text: string } {
   const label = digestWeek().label;
-  const stateScore = c.stateScore.score == null ? "—" : fmt(c.stateScore.score, 1);
+  const stateScore = c.stateScore.score == null ? "0" : fmt(c.stateScore.score, 1);
   const stateRating = ratingFor(c.stateScore.score).label;
   const stateDelta = deltaLabel(c.stateScore);
 
@@ -110,7 +110,7 @@ export function buildDigestEmail(
 
   const sectorLines = digestSectors.map((s) => {
     const pair = c.sectorScores.get(s.id) ?? { score: null, prevScore: null };
-    const score = pair.score == null ? "—" : fmt(pair.score, 1);
+    const score = pair.score == null ? "0" : fmt(pair.score, 1);
     const ta = c.data.thematicAreas.find((t) => t.sector_id === s.id && isSectorDashboardThematic(t));
     const taScore = ta ? c.thematicScores.get(ta.id)?.score : null;
     const dashScore = taScore == null ? score : fmt(taScore, 1);
@@ -148,7 +148,7 @@ export function buildDigestEmail(
     "Sector Dashboard indicators requiring attention:",
     ...(attention.length > 0
       ? attention.map(
-          (i) => `• ${i.indicator.name} (${i.sector.name}): score ${i.score == null ? "—" : fmt(i.score, 0)}`
+          (i) => `• ${i.indicator.name} (${i.sector.name}): score ${i.score == null ? "0" : fmt(i.score, 0)}`
         )
       : ["• None"]),
     "",
@@ -217,7 +217,7 @@ export function buildDigestEmail(
                             (t) => t.sector_id === s.id && isSectorDashboardThematic(t)
                           );
                           const taScore = ta ? c.thematicScores.get(ta.id)?.score : null;
-                          const score = taScore == null ? (pair.score == null ? "—" : fmt(pair.score, 1)) : fmt(taScore, 1);
+                          const score = taScore == null ? (pair.score == null ? "0" : fmt(pair.score, 1)) : fmt(taScore, 1);
                           return `<tr>
                       <td style="padding:8px 0;border-bottom:1px solid #f4f4f5;color:#18181b;">${s.name}</td>
                       <td style="padding:8px 0;border-bottom:1px solid #f4f4f5;text-align:right;color:#3f3f46;">${score} · ${ratingFor(taScore ?? pair.score).label}</td>
@@ -235,7 +235,7 @@ export function buildDigestEmail(
                     : attention
                         .map(
                           (i) =>
-                            `<li><strong style="color:#18181b;">${i.indicator.name}</strong> — ${i.sector.name} (score ${i.score == null ? "—" : fmt(i.score, 0)})</li>`
+                            `<li><strong style="color:#18181b;">${i.indicator.name}</strong> — ${i.sector.name} (score ${i.score == null ? "0" : fmt(i.score, 0)})</li>`
                         )
                         .join("")
                 }

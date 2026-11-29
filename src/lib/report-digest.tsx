@@ -120,12 +120,13 @@ function toneFor(score: number | null): string {
 }
 
 function scoreText(score: number | null, digits = 1): string {
-  return score == null ? "—" : fmt(score, digits);
+  // A score that has not been reported yet prints as 0; its rating still says "Not yet reported".
+  return score == null ? "0" : fmt(score, digits);
 }
 
 function deltaText(pair: Pair): string {
   const d = delta(pair);
-  if (d == null) return "—";
+  if (d == null) return "0";
   if (Math.abs(d) < 0.05) return "steady";
   return `${d > 0 ? "+" : "-"}${fmt(Math.abs(d), 1)}`;
 }
@@ -204,7 +205,8 @@ function standouts(indicators: IndicatorComputed[]): string[] {
 
 /** Abia value with a provenance marker: † manual override, * rolled up. */
 function valueText(i: IndicatorComputed): string {
-  const text = fmtValue(i.latest?.abia ?? null, i.indicator.unit);
+  // Not reported yet prints as 0 (in the indicator's unit), like the scores.
+  const text = fmtValue(i.latest?.abia ?? 0, i.indicator.unit);
   if (i.latest?.source === "override") return `${text} †`;
   if (i.latest?.source === "rollup") return `${text} *`;
   return text;
@@ -439,7 +441,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
     { value: scoreText(c.stateScore.score), note: "State Performance Index, of 100" },
     {
       value: stateDelta,
-      note: stateDelta === "—" ? "no previous period to compare with" : "points against the previous period",
+      note: delta(c.stateScore) == null ? "no previous period to compare with" : "points against the previous period",
     },
     { value: `${meeting} of ${scoredSectors.length}`, note: `scored sectors at ${MEETS} or above` },
     { value: String(stateIndicators), note: "state indicators scored against target" },
@@ -616,7 +618,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
                   <Rating score={score} width="100%" />
                 </View>
                 <Text style={{ marginTop: 5, fontSize: 8, color: MUTED }}>
-                  {change === "—"
+                  {delta(pair) == null
                     ? "No previous period to compare with"
                     : change === "steady"
                       ? "Steady against the previous period"
@@ -653,7 +655,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
                     {m.mda.abbreviation ? <Text style={s.sub}>{m.mda.abbreviation}</Text> : null}
                   </View>
                   <Text style={{ width: "12%", textAlign: "right", paddingRight: 12, color: MUTED }}>
-                    {m.entityCount > 0 ? m.entityCount : "—"}
+                    {m.entityCount}
                   </Text>
                   <Rating score={m.score} width="28%" />
                   <Text style={[s.bold, { width: "10%", textAlign: "right", color: toneFor(m.score) }]}>
