@@ -54,7 +54,8 @@ const NO_SCORE: ScorePair = { score: null, prevScore: null };
 /* ------------------------------------------------------------------ */
 
 const urls = {
-  home: (ctx: McpContext) => `${ctx.baseUrl}/`,
+  /** the state overview page; `/` is the public landing page */
+  home: (ctx: McpContext) => `${ctx.baseUrl}/overview`,
   indicator: (ctx: McpContext, id: string) => `${ctx.baseUrl}/indicators/${encodeURIComponent(id)}`,
   sector: (ctx: McpContext, slug: string) => `${ctx.baseUrl}/sectors/${encodeURIComponent(slug)}`,
   lga: (ctx: McpContext, id: string) => `${ctx.baseUrl}/lgas/${encodeURIComponent(id)}`,
