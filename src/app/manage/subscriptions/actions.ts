@@ -88,8 +88,8 @@ export async function sendTestDigest(formData: FormData) {
 const SEND_NOW = "#send-now";
 
 /**
- * Sends the digest now to everyone who receives it (the Friday audience),
- * outside the schedule. One email per address, as on Fridays. The ticked
+ * Sends the digest now to everyone who receives it (the Monday audience),
+ * outside the schedule. One email per address, as on Mondays. The ticked
  * box is checked here so a stray click or a replayed form cannot send it.
  */
 export async function sendDigestNow(formData: FormData) {

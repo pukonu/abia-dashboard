@@ -6,7 +6,7 @@ import { subscribeToDigest } from "./actions";
 export const metadata = {
   title: "Weekly digest",
   description:
-    "Subscribe by email to receive the Abia Scorecard Digest — statewide indicators and sector dashboard PDFs every Friday.",
+    "Subscribe by email to receive the Abia Scorecard Digest — statewide indicators and sector dashboard PDFs every Monday morning.",
 };
 
 export default async function SubscribePage({
@@ -21,7 +21,7 @@ export default async function SubscribePage({
       <PageHeader
         eyebrow="Stay informed"
         title="Weekly State of Abia digest"
-        subtitle="Enter your email to receive a Friday summary of statewide performance, with a PDF covering every sector dashboard."
+        subtitle="Enter your email to receive a Monday-morning summary of the past week's statewide performance, with a PDF covering every sector dashboard."
       />
 
       <div className="mx-auto grid max-w-3xl gap-6 lg:grid-cols-[1.1fr_0.9fr]">
@@ -70,7 +70,7 @@ export default async function SubscribePage({
               type="submit"
               className="w-full rounded-md bg-zinc-950 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-800"
             >
-              Subscribe for Friday digests
+              Subscribe for the Monday digest
             </button>
           </form>
         </div>
@@ -88,7 +88,7 @@ export default async function SubscribePage({
                 covering each sector’s flagged Sector Dashboard thematic area (not the full framework).
               </li>
               <li>
-                <span className="font-medium text-zinc-900">Every Friday</span> — generated from the latest
+                <span className="font-medium text-zinc-900">Every Monday at 6am</span> — generated from the latest
                 live dashboard data and emailed as a PDF attachment.
               </li>
             </ul>

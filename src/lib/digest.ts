@@ -4,6 +4,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
+import { digestWeek } from "./digest-week";
 import { appBaseUrl, EMAIL_NOT_CONFIGURED, isEmailConfigured, sendEmail } from "./email";
 import { WeeklyDigestReport } from "./report-digest";
 import { computeDashboard, delta, fmt, ratingFor, type Computed } from "./scoring";
@@ -18,14 +19,6 @@ export type DigestSubscriber = {
   name: string | null;
   unsubscribe_token: string;
 };
-
-function weekLabel(): string {
-  return new Date().toLocaleDateString("en-NG", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-}
 
 function deltaLabel(pair: { score: number | null; prevScore: number | null }): string {
   const d = delta(pair);
@@ -56,7 +49,7 @@ export function buildDigestEmail(
   /** `cid:…` for an embedded logo, or an absolute URL. Defaults to the hosted file. */
   logoSrc: string = `${appBaseUrl()}/${EMAIL_LOGO_FILE}`
 ): { subject: string; html: string; text: string } {
-  const label = weekLabel();
+  const label = digestWeek().label;
   const stateScore = c.stateScore.score == null ? "—" : fmt(c.stateScore.score, 1);
   const stateRating = ratingFor(c.stateScore.score).label;
   const stateDelta = deltaLabel(c.stateScore);
@@ -224,7 +217,7 @@ export type DigestSendResult = {
 
 /**
  * Generate one PDF for the current dashboard snapshot and email it, one
- * message per address. Safe to call from the Friday cron route or manually.
+ * message per address. Safe to call from the Monday cron route or manually.
  *
  * Recipients (see mailing-lists.ts): active subscribers plus the members of
  * every mailing list that receives the digest, minus anyone who has

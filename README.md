@@ -238,7 +238,7 @@ Without a bucket the same files go to `EVIDENCE_DIR` on local disk
 ## Email (Amazon SES)
 
 The app sends one kind of email: the weekly digest (a PDF attachment), on
-Fridays through `/api/cron/weekly-digest`, plus the test sends under Manage →
+Mondays at 06:00 (Africa/Lagos) through `/api/cron/weekly-digest`, covering the week before, plus the test sends under Manage →
 Digests and mailing lists. It is sent with Amazon SES, API v2 `SendEmail`,
 through the AWS SDK for JavaScript v3 (`src/lib/email.ts`). One message goes to
 each address, and a failure for one address is reported without stopping the

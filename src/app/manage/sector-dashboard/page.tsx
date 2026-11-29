@@ -73,7 +73,7 @@ export default async function SectorDashboardDataPage({
       <PageHeader
         eyebrow="Data entry"
         title="Sector Dashboard data"
-        subtitle="Enter statewide values for each sector’s Sector Dashboard thematic area. You must select the reporting period when the data was captured (e.g. June 2026 for monthly indicators). These numbers power executive sector views, Present mode, and the Friday weekly digest."
+        subtitle="Enter statewide values for each sector’s Sector Dashboard thematic area. You must select the reporting period when the data was captured (e.g. June 2026 for monthly indicators). These numbers power executive sector views, Present mode, and the Monday weekly digest."
         actions={
           <div className="flex flex-wrap gap-2">
             <ActionLink href="/sectors/health">View Health sector</ActionLink>

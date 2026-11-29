@@ -308,7 +308,7 @@ export const DATASETS: DatasetSpec[] = [
         name: "is_sector_dashboard",
         label: "Sector Dashboard",
         type: "checkbox",
-        help: "Only one thematic area per sector. This set is used for executive data entry and the Friday weekly digest.",
+        help: "Only one thematic area per sector. This set is used for executive data entry and the Monday weekly digest.",
       },
     ],
     list: (d) =>

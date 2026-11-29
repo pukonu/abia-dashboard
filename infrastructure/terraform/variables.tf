@@ -24,11 +24,11 @@ variable "cron_secret" {
 
 variable "schedule_expression" {
   description = <<-EOT
-    EventBridge rule schedule (always UTC). Default: every Friday at 07:00 UTC
-    (= 08:00 Africa/Lagos / WAT). Example: cron(0 7 ? * FRI *)
+    EventBridge rule schedule (always UTC). Default: every Monday at 05:00 UTC
+    (= 06:00 Africa/Lagos / WAT). Example: cron(0 5 ? * MON *)
   EOT
   type        = string
-  default     = "cron(0 7 ? * FRI *)"
+  default     = "cron(0 5 ? * MON *)"
 }
 
 variable "enabled" {

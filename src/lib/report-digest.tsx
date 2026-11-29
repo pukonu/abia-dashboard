@@ -1,5 +1,5 @@
 /**
- * The Abia Scorecard Digest: the Friday PDF sent to subscribers.
+ * The Abia Scorecard Digest: the Monday PDF sent to subscribers, covering the week before.
  *
  * Cover, state overview, then one section per sector that has a flagged
  * Sector Dashboard thematic area. Print-first: ink, greys and Abia red only,
@@ -12,6 +12,7 @@
  */
 import { join } from "node:path";
 import { Circle, Document, Font, Image, Page, Path, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
+import { digestWeek } from "./digest-week";
 import { describeSource } from "./indicator-collection";
 import type { Computed, IndicatorComputed } from "./scoring";
 import { delta, fmt, fmtValue, ratingFor } from "./scoring";
@@ -129,10 +130,6 @@ function deltaText(pair: Pair): string {
   return `${d > 0 ? "+" : "-"}${fmt(Math.abs(d), 1)}`;
 }
 
-function weekLabel(): string {
-  return new Date().toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric" });
-}
-
 function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -235,10 +232,10 @@ function RunningHead({ week }: { week: string }) {
   );
 }
 
-function Footer({ week }: { week: string }) {
+function Footer({ issued }: { issued: string }) {
   return (
     <View style={s.footer} fixed>
-      <Text>Source: Abia State Executive Dashboard · dashboard.abiaworkspace.com · Generated {week}</Text>
+      <Text>Source: Abia State Executive Dashboard · dashboard.abiaworkspace.com · Generated {issued}</Text>
       <Text style={{ fontFamily: "DigestSans-Bold", color: INK }} render={({ pageNumber }) => `${pageNumber}`} />
     </View>
   );
@@ -428,7 +425,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
   const half = Math.ceil(lgas.length / 2);
   const lgaColumns = [lgas.slice(0, half), lgas.slice(half)];
 
-  const week = weekLabel();
+  const { label: week, issued } = digestWeek();
   const stateIndicators = c.indicators.filter((i) => i.reportsAtState).length;
   const sectorPairs = c.data.sectors.map((sec) => ({
     sector: sec,
@@ -504,7 +501,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
           </View>
           <View style={{ marginTop: 22, flexDirection: "row", justifyContent: "space-between", fontSize: 9, color: FAINT }}>
             <Text>dashboard.abiaworkspace.com</Text>
-            <Text>Issued every Friday</Text>
+            <Text>Issued every Monday</Text>
           </View>
         </View>
       </Page>
@@ -576,7 +573,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
         </View>
 
         <RatingKey />
-        <Footer week={week} />
+        <Footer issued={issued} />
       </Page>
 
       {/* Its own page: a forced break inside the overview left a blank page when the overview filled its sheet. */}
@@ -584,7 +581,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
         <RunningHead week={week} />
         <SectionHead title="Indicators requiring attention" note="The lowest-scoring Sector Dashboard indicators statewide" />
         <IndicatorTable items={attention} second="sector" />
-        <Footer week={week} />
+        <Footer issued={issued} />
       </Page>
 
       {/* One section per sector */}
@@ -679,7 +676,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
               );
             })}
 
-            <Footer week={week} />
+            <Footer issued={issued} />
           </Page>
         );
       })}

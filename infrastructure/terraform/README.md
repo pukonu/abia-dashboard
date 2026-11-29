@@ -1,7 +1,7 @@
 # Weekly digest scheduler (Amplify + EventBridge)
 
 Amplify does not honor `vercel.json` crons. This Terraform stack creates an
-**EventBridge scheduled rule** that POSTs your Amplify digest endpoint every Friday.
+**EventBridge scheduled rule** that POSTs the digest endpoint every Monday at 06:00 Africa/Lagos.
 
 > Note: EventBridge **Scheduler** cannot target API Destinations. This stack uses a
 > classic EventBridge **rule** + API Destination instead.
@@ -13,7 +13,7 @@ Amplify does not honor `vercel.json` crons. This Terraform stack creates an
 | EventBridge Connection | Sends `Authorization: Bearer <CRON_SECRET>` |
 | API Destination | HTTP target → Amplify `/api/cron/weekly-digest` |
 | IAM role | Lets EventBridge invoke the API Destination |
-| EventBridge rule + target | `cron(0 7 ? * FRI *)` UTC (= 08:00 WAT) by default |
+| EventBridge rule + target | `cron(0 5 ? * MON *)` UTC (= Monday 06:00 WAT) by default |
 
 ## Apply
 
@@ -41,8 +41,8 @@ so provider versions stay pinned for the team.
 
 ## Timezone
 
-EventBridge rules use **UTC only**. Default `cron(0 7 ? * FRI *)` is Friday
-**08:00 Africa/Lagos (WAT)**. Adjust the hour in `schedule_expression` if needed.
+EventBridge rules use **UTC only**. Default `cron(0 5 ? * MON *)` is Monday
+**06:00 Africa/Lagos (WAT)**. Adjust the hour in `schedule_expression` if needed.
 
 ## Manual test
 

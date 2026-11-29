@@ -114,7 +114,7 @@ export default async function ManageSubscriptionsPage({
       <PageHeader
         eyebrow="Outreach"
         title="Digests and mailing lists"
-        subtitle="Who receives the Friday Abia Scorecard Digest PDF: people who signed up at /subscribe, and the mailing lists you keep here."
+        subtitle="Who receives the Monday Abia Scorecard Digest PDF: people who signed up at /subscribe, and the mailing lists you keep here."
         actions={
           <Link
             href="/api/reports/weekly-digest"
@@ -169,10 +169,10 @@ export default async function ManageSubscriptionsPage({
             <div className="max-w-2xl">
               <div className="text-sm font-semibold text-zinc-900">Send the digest now</div>
               <p className="mt-1 text-sm text-zinc-500">
-                Sends today&rsquo;s digest straight away, without waiting for Friday, to the{" "}
+                Sends today&rsquo;s digest straight away, without waiting for Monday, to the{" "}
                 {recipientCount.toLocaleString("en")} {recipientCount === 1 ? "address" : "addresses"} above. Each
                 person gets their own email with their own unsubscribe link; nobody sees anyone else&rsquo;s address.
-                Friday&rsquo;s scheduled digest still goes out as usual.
+                Monday&rsquo;s scheduled digest still goes out as usual.
               </p>
               <label className="mt-2 flex items-start gap-2 text-sm text-zinc-700">
                 <input type="checkbox" name="confirm" value="yes" required className="mt-0.5 h-4 w-4" />
@@ -430,7 +430,7 @@ export default async function ManageSubscriptionsPage({
             </div>
           )}
 
-          <SectionTitle hint="Currently receiving Friday emails">Active subscribers</SectionTitle>
+          <SectionTitle hint="Currently receiving the Monday email">Active subscribers</SectionTitle>
           {active.length === 0 ? (
             <div className="card card-pad text-sm text-zinc-500">No active subscribers yet.</div>
           ) : (

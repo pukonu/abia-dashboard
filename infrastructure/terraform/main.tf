@@ -77,12 +77,13 @@ resource "aws_iam_role_policy" "events_invoke" {
 }
 
 # ---------------------------------------------------------------------------
-# EventBridge rule — every Friday (cron is always UTC)
+# EventBridge rule — every Monday at 06:00 Africa/Lagos (cron is always UTC).
+# The rule keeps its original name (…-friday) so applying this does not recreate it.
 # ---------------------------------------------------------------------------
 
 resource "aws_cloudwatch_event_rule" "weekly_digest" {
   name                = local.rule_name
-  description         = "Fire Abia weekly digest email every Friday"
+  description         = "Send the Abia Scorecard Digest every Monday at 06:00 Africa/Lagos"
   schedule_expression = var.schedule_expression
   state               = var.enabled ? "ENABLED" : "DISABLED"
 }

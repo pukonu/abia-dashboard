@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 /**
- * Friday weekly digest sender.
+ * Weekly digest sender: Mondays at 06:00 Africa/Lagos, covering the week before.
  * Protect with CRON_SECRET: Authorization: Bearer <CRON_SECRET>
  * or ?secret=<CRON_SECRET> for simple external schedulers.
  *

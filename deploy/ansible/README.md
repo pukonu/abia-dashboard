@@ -152,7 +152,7 @@ readlink pwa/current
 
 ## Weekly digest
 
-Amplify never ran `vercel.json` crons. The Friday digest is sent by the EventBridge rule in
+Amplify never ran `vercel.json` crons. The Monday 06:00 digest is sent by the EventBridge rule in
 `webapp/infrastructure/terraform`, which POSTs `https://dashboard.abiaworkspace.com/api/cron/weekly-digest`.
 The hostname stays the same, so nothing changes. Just keep `CRON_SECRET` in `.env.production`
 the same as the one in that stack.
