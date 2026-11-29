@@ -358,10 +358,10 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
   });
 
   return (
-    <Document title={`Abia Weekly Digest — ${weekLabel}`}>
+    <Document title={`Abia Scorecard Digest — ${weekLabel}`}>
       <Page size="A4" style={styles.page}>
         <Header
-          title="Weekly State of Abia Digest"
+          title="Abia Scorecard Digest"
           subtitle={`Sector Dashboard summary · Week of ${weekLabel}`}
         />
         <Summary

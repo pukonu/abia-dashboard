@@ -83,10 +83,10 @@ export function buildDigestEmail(
     .sort((a, b) => (a.score ?? 0) - (b.score ?? 0))
     .slice(0, 5);
 
-  const subject = `Abia Weekly Digest — ${label}`;
+  const subject = `Abia Scorecard Digest — ${label}`;
 
   const text = [
-    `Weekly State of Abia Digest — ${label}`,
+    `Abia Scorecard Digest — ${label}`,
     "",
     `State Performance Index: ${stateScore} (${stateRating}, ${stateDelta} vs previous period)`,
     "",
@@ -125,7 +125,7 @@ export function buildDigestEmail(
                       Government of Abia State
                     </div>
                     <div style="margin-top:6px;font-size:22px;font-weight:700;color:#ffffff;">
-                      Weekly State of Abia Digest
+                      Abia Scorecard Digest
                     </div>
                     <div style="margin-top:4px;font-size:13px;color:rgba(255,255,255,0.9);font-family:Helvetica,Arial,sans-serif;">
                       Week of ${label}
@@ -283,7 +283,7 @@ export async function sendWeeklyDigest(options?: {
 
   const c = computeDashboard(data);
   const pdf = await renderWeeklyDigestPdf(c);
-  const filename = `abia-weekly-digest-${new Date().toISOString().slice(0, 10)}.pdf`;
+  const filename = `abia-scorecard-digest-${new Date().toISOString().slice(0, 10)}.pdf`;
   const base = appBaseUrl();
   const logo = await loadEmailLogo();
 

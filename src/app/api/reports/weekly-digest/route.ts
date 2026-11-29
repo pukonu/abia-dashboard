@@ -11,7 +11,7 @@ export async function GET() {
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="abia-weekly-digest-${new Date().toISOString().slice(0, 10)}.pdf"`,
+      "Content-Disposition": `attachment; filename="abia-scorecard-digest-${new Date().toISOString().slice(0, 10)}.pdf"`,
     },
   });
 }
