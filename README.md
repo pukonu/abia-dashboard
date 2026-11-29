@@ -72,6 +72,7 @@ scores for:
 - `/manage/results` - single-result entry and CSV upload
 - `/manage/[dataset]` - dataset configuration pages for sectors, LGAs, MDAs,
   entities, thematic areas, domains, indicators and time periods
+- `/terms`, `/privacy` - terms of use and privacy statement (public)
 - `/login` - sign-in page (email and password, or Sign in with Microsoft)
 - `/auth/callback` - where Microsoft sends people back after sign-in; not opened directly
 
@@ -308,6 +309,7 @@ The app registration already exists:
 | Supported account types | All Microsoft account users (multi-tenant and personal) |
 | Redirect URI (Web) | `https://dashboard.abiaworkspace.com/auth/callback` |
 | API permissions | Microsoft Graph `User.Read` (portal default); the dashboard requests only `openid`, `email` and `profile` |
+| Home page URL | `https://dashboard.abiaworkspace.com` |
 
 The remaining steps can only be done by the owner: they need the owner's
 Microsoft directory, the Supabase project, the AWS Amplify console, and a
@@ -329,6 +331,16 @@ registrations → Abia Dashboard)
     "saml2Token": []
   }
   ```
+
+- Branding & properties: set the three addresses below. Microsoft shows the
+  terms and privacy links on its consent screen, and publisher verification
+  expects them.
+
+  | Field | Value |
+  | --- | --- |
+  | Home page URL | `https://dashboard.abiaworkspace.com` |
+  | Terms of service URL | `https://dashboard.abiaworkspace.com/terms` |
+  | Privacy statement URL | `https://dashboard.abiaworkspace.com/privacy` |
 
 - Certificates & secrets → New client secret. Copy the secret's **Value**
   (not the Secret ID) straight away; it is shown once. Note the expiry date:
