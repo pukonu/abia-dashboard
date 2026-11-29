@@ -24,7 +24,7 @@ import {
   type ValueSource,
 } from "./indicator-collection";
 import { indicatorFrequency } from "./indicator-frequency";
-import { isIndicatorPublic } from "./visibility";
+import { isIndicatorPublic, withoutInactiveAgencies } from "./visibility";
 
 /* ------------------------------------------------------------------ */
 /* Score normalization                                                 */
@@ -270,7 +270,9 @@ function mean(values: number[]): number | null {
   return values.length ? values.reduce((s, v) => s + v, 0) / values.length : null;
 }
 
-export function computeDashboard(data: DashboardData): Computed {
+export function computeDashboard(input: DashboardData): Computed {
+  // Disabled agencies, and everything they are responsible for, count for nothing.
+  const data = withoutInactiveAgencies(input);
   const periodById = new Map(data.timePeriods.map((p) => [p.id, p]));
   const domainById = new Map(data.domains.map((d) => [d.id, d]));
   const thematicById = new Map(data.thematicAreas.map((t) => [t.id, t]));

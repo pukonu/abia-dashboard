@@ -1,6 +1,7 @@
 import type { Computed } from "./scoring";
 import type { DashboardData, Sector } from "./types";
 import { isFacilityCollected, reportsAtState } from "./indicator-collection";
+import { isMdaActive } from "./visibility";
 
 const MIX_COLORS = ["#14683c", "#2563eb", "#e11d48", "#d97706", "#7c3aed", "#0891b2"];
 
@@ -29,7 +30,7 @@ function pluralizeType(type: string, count: number): string {
 
 export function entityMix(data: DashboardData, sectorId?: string): MixSlice[] {
   const mdaIds = new Set(
-    data.mdas.filter((mda) => !sectorId || mda.sector_id === sectorId).map((mda) => mda.id)
+    data.mdas.filter((mda) => isMdaActive(mda) && (!sectorId || mda.sector_id === sectorId)).map((mda) => mda.id)
   );
   const counts = new Map<string, number>();
   for (const entity of data.entities) {
@@ -148,7 +149,7 @@ export function sectorIndicatorMix(data: DashboardData): MixSlice[] {
 }
 
 export function sectorExecutiveStats(data: DashboardData, c: Computed, sector: Sector): ExecutiveStat[] {
-  const mdas = data.mdas.filter((mda) => mda.sector_id === sector.id);
+  const mdas = data.mdas.filter((mda) => isMdaActive(mda) && mda.sector_id === sector.id);
   const mdaIds = new Set(mdas.map((mda) => mda.id));
   const entities = data.entities.filter((entity) => mdaIds.has(entity.mda_id));
   const stateIndicators = c.indicators.filter(

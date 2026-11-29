@@ -1,7 +1,7 @@
 import { DataUnavailableError, loadDashboardData } from "../datasource";
 import { computeDashboard, type Computed } from "../scoring";
 import type { DashboardData } from "../types";
-import { isDomainPublished, isIndicatorPublic } from "../visibility";
+import { isDomainPublished, isIndicatorPublic, withoutInactiveAgencies } from "../visibility";
 
 /**
  * Everything an MCP tool needs for one call: the public slice of the
@@ -27,7 +27,8 @@ export function publicBaseUrl(): string {
  * who captured a GPS fix — are blanked. Evidence files and admin-built
  * dashboards are not exposed at all.
  */
-export function toPublicData(data: DashboardData): DashboardData {
+export function toPublicData(raw: DashboardData): DashboardData {
+  const data = withoutInactiveAgencies(raw);
   const domainById = new Map(data.domains.map((d) => [d.id, d]));
   const indicators = data.indicators.filter((i) => isIndicatorPublic(i, domainById));
   const publicIndicatorIds = new Set(indicators.map((i) => i.id));

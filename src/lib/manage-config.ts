@@ -161,12 +161,19 @@ export const DATASETS: DatasetSpec[] = [
       { name: "name", label: "Name", type: "text", required: true, placeholder: "e.g. Ministry of Health" },
       { name: "abbreviation", label: "Abbreviation", type: "text", placeholder: "e.g. MOH" },
       { name: "description", label: "Description", type: "textarea" },
+      {
+        name: "is_active",
+        label: "Active",
+        type: "checkbox",
+        defaultChecked: true,
+        help: "Uncheck to disable this agency. It, its indicators and its facilities are then left out of the dashboard, the reports, the weekly digest, the open data API and the AI connector. Nothing is deleted, and ticking it again brings everything back.",
+      },
     ],
     list: (d) =>
       d.mdas.map((m) => ({
         id: m.id,
         title: `${m.name} (${m.abbreviation ?? "—"})`,
-        subtitle: d.sectors.find((s) => s.id === m.sector_id)?.name ?? "",
+        subtitle: `${d.sectors.find((s) => s.id === m.sector_id)?.name ?? ""}${m.is_active === false ? " · Disabled" : ""}`,
       })),
   },
   {

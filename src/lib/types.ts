@@ -41,6 +41,8 @@ export interface Mda {
   name: string;
   abbreviation: string;
   description: string;
+  /** false = disabled: the agency and all it is responsible for are left out everywhere but Manage */
+  is_active?: boolean;
 }
 
 export interface Entity {

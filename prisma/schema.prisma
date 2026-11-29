@@ -143,6 +143,8 @@ model Mda {
   name         String
   abbreviation String?
   description  String?
+  /// false = disabled: left out everywhere but Manage (migration 27).
+  isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
   sector       Sector   @relation(fields: [sectorId], references: [id], onDelete: Cascade)
   entities     Entity[]

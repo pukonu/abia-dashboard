@@ -32,7 +32,8 @@ export default async function SectorsPage() {
       <div className="grid gap-3 sm:grid-cols-2">
         {data.sectors.map((s) => {
           const pair = c.sectorScores.get(s.id) ?? { score: null, prevScore: null };
-          const mdas = data.mdas.filter((m) => m.sector_id === s.id);
+          // c.data leaves out disabled agencies.
+          const mdas = c.data.mdas.filter((m) => m.sector_id === s.id);
           const thematics = data.thematicAreas.filter((t) => t.sector_id === s.id);
           const indicatorCount = c.indicators.filter(
             (i) => i.sector.id === s.id && i.reportsAtState

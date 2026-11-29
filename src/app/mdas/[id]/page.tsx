@@ -6,6 +6,7 @@ import { BenchmarkLine, DeltaTag, ScoreBadge, ScoreBar, ScoreRing } from "@/comp
 import { CardList, Crumbs, EmptyState, PageHeader, RowLink, SectionTitle } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
 import type { IndicatorComputed } from "@/lib/scoring";
+import { isMdaActive } from "@/lib/visibility";
 import { computeDashboard, delta } from "@/lib/scoring";
 
 /** Sortable [domain, question] key parsed from names like "1.2 Does the …". */
@@ -26,7 +27,8 @@ export default async function MdaPage({
 }) {
   const { id } = await params;
   const data = await loadDashboardData();
-  const mda = data.mdas.find((m) => m.id === id);
+  // A disabled agency has no public page.
+  const mda = data.mdas.find((m) => m.id === id && isMdaActive(m));
   if (!mda) notFound();
 
   const c = computeDashboard(data);
