@@ -12,6 +12,7 @@ cron_secret = "replace-with-a-long-random-secret"
 
 # EventBridge rule cron is always UTC.
 # 07:00 UTC = 08:00 Africa/Lagos (WAT). Change the hour if needed.
-schedule_expression = "cron(0 5 ? * MON *)"
+schedule_expression = "cron(0 6 ? * MON *)"
+schedule_timezone   = "Africa/Lagos"
 
 enabled = true

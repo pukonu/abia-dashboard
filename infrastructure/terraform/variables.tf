@@ -23,12 +23,15 @@ variable "cron_secret" {
 }
 
 variable "schedule_expression" {
-  description = <<-EOT
-    EventBridge rule schedule (always UTC). Default: every Monday at 05:00 UTC
-    (= 06:00 Africa/Lagos / WAT). Example: cron(0 5 ? * MON *)
-  EOT
+  description = "EventBridge Scheduler cron, in schedule_timezone. Default: Mondays at 06:00."
   type        = string
-  default     = "cron(0 5 ? * MON *)"
+  default     = "cron(0 6 ? * MON *)"
+}
+
+variable "schedule_timezone" {
+  description = "Time zone the schedule runs in."
+  type        = string
+  default     = "Africa/Lagos"
 }
 
 variable "enabled" {

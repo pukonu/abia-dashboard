@@ -1,10 +1,18 @@
 # Weekly digest scheduler (Amplify + EventBridge)
 
-Amplify does not honor `vercel.json` crons. This Terraform stack creates an
-**EventBridge scheduled rule** that POSTs the digest endpoint every Monday at 06:00 Africa/Lagos.
+This Terraform stack sends the weekly digest every **Monday at 06:00
+Africa/Lagos** by POSTing the dashboard's `/api/cron/weekly-digest`.
 
-> Note: EventBridge **Scheduler** cannot target API Destinations. This stack uses a
-> classic EventBridge **rule** + API Destination instead.
+AWS now calls EventBridge scheduled rules "legacy" and recommends EventBridge
+**Scheduler**. Scheduler cannot call an API Destination itself, so the stack
+uses AWS's documented pattern: the Scheduler schedule puts one event (source
+`abia.digest`, detail-type `Weekly digest`) on the default event bus, and a
+rule on that bus forwards it to the API Destination.
+
+> The legacy rule `abia-weekly-digest-friday` was deleted on 29 Nov 2026. The
+> schedule, the forwarding rule and the scheduler role were created in the AWS
+> console with the names below; `imports.tf` adopts them on the next plan (see
+> the note there about the forwarding rule's target id).
 
 ## What it creates
 
@@ -12,8 +20,10 @@ Amplify does not honor `vercel.json` crons. This Terraform stack creates an
 |----------|---------|
 | EventBridge Connection | Sends `Authorization: Bearer <CRON_SECRET>` |
 | API Destination | HTTP target → Amplify `/api/cron/weekly-digest` |
-| IAM role | Lets EventBridge invoke the API Destination |
-| EventBridge rule + target | `cron(0 5 ? * MON *)` UTC (= Monday 06:00 WAT) by default |
+| IAM role `…-events-role` | Lets the forwarding rule invoke the API Destination |
+| Rule `…-forward` + target | Matches `abia.digest` events on the default bus and calls the API Destination (empty body, 1 h / 2 retries) |
+| IAM role `…-scheduler-role` | Lets the schedule put events on the default bus |
+| Scheduler schedule `…-monday` | `cron(0 6 ? * MON *)` in `Africa/Lagos` |
 
 ## Apply
 
@@ -41,8 +51,8 @@ so provider versions stay pinned for the team.
 
 ## Timezone
 
-EventBridge rules use **UTC only**. Default `cron(0 5 ? * MON *)` is Monday
-**06:00 Africa/Lagos (WAT)**. Adjust the hour in `schedule_expression` if needed.
+The schedule runs in `schedule_timezone` (default `Africa/Lagos`, which has no
+daylight saving), so `cron(0 6 ? * MON *)` is Monday 06:00 Lagos time.
 
 ## Manual test
 
@@ -58,7 +68,7 @@ For **one invocation per week**:
 
 | Service | Typical cost |
 |---------|----------------|
-| EventBridge scheduled rules | Free tier / negligible → **~$0** |
+| EventBridge Scheduler | 14 million runs a month free; this uses about 4 → **$0** |
 | EventBridge API Destinations | Free tier (64K/month) → **~$0** |
 | IAM | Free |
 | Amplify request (digest run) | Small SSR/API compute once a week — usually **cents or less** |

@@ -1,24 +1,24 @@
-output "rule_name" {
-  description = "EventBridge rule name."
-  value       = aws_cloudwatch_event_rule.weekly_digest.name
+output "schedule_name" {
+  description = "EventBridge Scheduler schedule name."
+  value       = aws_scheduler_schedule.weekly_digest.name
 }
 
-output "rule_arn" {
-  description = "EventBridge rule ARN."
-  value       = aws_cloudwatch_event_rule.weekly_digest.arn
+output "forward_rule_arn" {
+  description = "ARN of the rule that forwards the schedule's event to the API destination."
+  value       = aws_cloudwatch_event_rule.forward.arn
 }
 
 output "api_destination_arn" {
-  description = "API Destination ARN (Amplify HTTP target)."
+  description = "API Destination ARN (the dashboard's digest endpoint)."
   value       = aws_cloudwatch_event_api_destination.digest.arn
 }
 
 output "digest_url" {
-  description = "Configured Amplify cron URL."
+  description = "Configured digest endpoint URL."
   value       = var.digest_url
 }
 
-output "schedule_expression" {
-  description = "Cron expression in use (UTC)."
-  value       = var.schedule_expression
+output "schedule" {
+  description = "Cron expression and time zone in use."
+  value       = "${var.schedule_expression} ${var.schedule_timezone}"
 }
