@@ -20,25 +20,29 @@ export type ManageAccess = {
   lgaIds: string[];
 };
 
+/** Role and MDA / LGA assignments of one user, read with the service role. */
+export async function loadManageAccess(admin: SupabaseClient, userId: string): Promise<ManageAccess> {
+  const [{ data: roleRow }, { data: assignments }, { data: lgaAssignments }] = await Promise.all([
+    admin.from("manage_user_roles").select("role").eq("user_id", userId).maybeSingle(),
+    admin.from("manage_user_mdas").select("mda_id").eq("user_id", userId),
+    // manage_user_lgas arrives with migration 18; older databases return an error → no LGAs.
+    admin.from("manage_user_lgas").select("lga_id").eq("user_id", userId),
+  ]);
+
+  return {
+    userId,
+    role: (roleRow?.role as ManageRole | undefined) ?? "guest",
+    mdaIds: (assignments ?? []).map((assignment) => assignment.mda_id),
+    lgaIds: (lgaAssignments ?? []).map((assignment) => assignment.lga_id),
+  };
+}
+
 export async function getManageAccess(): Promise<ManageAccess | null> {
   const user = await getServerUser();
   if (!user) return null;
   const admin = getAdminClient();
   if (!admin) return { userId: user.id, role: "guest", mdaIds: [], lgaIds: [] };
-
-  const [{ data: roleRow }, { data: assignments }, { data: lgaAssignments }] = await Promise.all([
-    admin.from("manage_user_roles").select("role").eq("user_id", user.id).maybeSingle(),
-    admin.from("manage_user_mdas").select("mda_id").eq("user_id", user.id),
-    // manage_user_lgas arrives with migration 18; older databases return an error → no LGAs.
-    admin.from("manage_user_lgas").select("lga_id").eq("user_id", user.id),
-  ]);
-
-  return {
-    userId: user.id,
-    role: (roleRow?.role as ManageRole | undefined) ?? "guest",
-    mdaIds: (assignments ?? []).map((assignment) => assignment.mda_id),
-    lgaIds: (lgaAssignments ?? []).map((assignment) => assignment.lga_id),
-  };
+  return loadManageAccess(admin, user.id);
 }
 
 export async function requireSuperAdmin(backTo = "/manage"): Promise<ManageAccess> {

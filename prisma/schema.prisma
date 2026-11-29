@@ -453,3 +453,20 @@ model PwaReleaseConfig {
 
   @@map("pwa_release_config")
 }
+
+/// API key for the publishing API (POST /api/v1/results). Acts on behalf of
+/// one Manage user and inherits their role and assignments. Only the SHA-256
+/// hash is stored. Not exposed via RLS — service role only (migration 22).
+model ApiKey {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  name       String
+  keyPrefix  String    @map("key_prefix")
+  keyHash    String    @unique @map("key_hash")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz
+
+  @@index([userId], map: "idx_api_keys_user")
+  @@map("api_keys")
+}
