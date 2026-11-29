@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { canEnterResults, loadManageAccess } from "@/lib/manage-access";
 import {
-  checkIdToken,
   decodeSsoFlow,
   describeProviderError,
   exchangeCodeForIdToken,
@@ -12,6 +11,7 @@ import {
   SSO_CALLBACK_PATH,
   SSO_FLOW_COOKIE,
   stateMatches,
+  verifyIdToken,
 } from "@/lib/microsoft-sso";
 import { safeManagePath } from "@/lib/safe-next";
 import { getAdminClient } from "@/lib/supabase-admin";
@@ -23,8 +23,9 @@ export const dynamic = "force-dynamic";
  * Where Microsoft sends people back after "Sign in with Microsoft".
  *
  * It checks the state against this browser's attempt, redeems the code with
- * Microsoft for an ID token, applies the app's rule (tenant, optional email
- * domains) and only then asks Supabase to turn the ID token into the same
+ * Microsoft for an ID token, verifies it and applies the app's rule (allowed
+ * tenants and/or verified email domains; the app registration itself lets any
+ * Microsoft account in) and only then asks Supabase to turn it into the same
  * session cookies a password sign-in sets. An account that fails a check never
  * gets a session or a user record.
  *
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
   const exchange = await exchangeCodeForIdToken(config, flow, code);
   if (!exchange.ok) return failWith(exchange.reason);
 
-  const check = checkIdToken(exchange.idToken, config, flow);
+  const check = await verifyIdToken(exchange.idToken, config, flow);
   if (!check.ok) return failWith(check.reason);
 
   const supabase = await createServerSupabase();

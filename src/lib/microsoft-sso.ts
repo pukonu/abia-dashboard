@@ -1,19 +1,22 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify as verifySignature } from "node:crypto";
 
 /**
  * "Sign in with Microsoft" (Office 365 / Microsoft Entra ID work accounts).
  *
- * The dashboard runs Microsoft's authorization-code flow itself, so Microsoft
- * sends people back to this site (`/auth/callback`), not to Supabase:
+ * The Entra app registration is multi-tenant ("All Microsoft account users"),
+ * so Microsoft will issue an ID token to anyone with any Microsoft account.
+ * Who is let in is therefore decided here, by configuration:
  *
- *   /login → Microsoft authorize (one tenant, PKCE + state + nonce)
+ *   /login → Microsoft authorize (PKCE + state + nonce)
  *          → /auth/callback → code exchanged for an ID token, server to server
- *          → the ID token is checked here (tenant, audience, nonce, domain)
- *          → Supabase `signInWithIdToken` verifies its signature and creates
- *            the same session a password sign-in creates.
+ *          → the ID token is verified here (signature, audience, issuer,
+ *            nonce) and tested against the allow-lists (tenant IDs and/or
+ *            verified email domains)
+ *          → Supabase `signInWithIdToken` creates the same session a password
+ *            sign-in creates.
  *
  * Supabase accepts an Azure ID token from any tenant as long as the audience
- * is the configured client ID, so the tenant rule below is the one that counts.
+ * is the configured client ID, so the rule below is the one that counts.
  * Server only: this module reads the client secret.
  */
 
@@ -25,34 +28,57 @@ export const SSO_FLOW_COOKIE = "abia_sso_flow";
 export const SSO_FLOW_MAX_AGE_SECONDS = 600;
 export const SSO_CALLBACK_PATH = "/auth/callback";
 
+/** Tenant ID Microsoft puts in tokens of personal accounts (outlook.com, hotmail.com, …). */
+export const PERSONAL_ACCOUNTS_TENANT_ID = "9188040d-6c67-4c5b-b112-36a304b66dad";
+
 export type MicrosoftSsoConfig = {
-  /** Directory (tenant) ID of the organisation's Microsoft 365. */
-  tenantId: string;
   /** Application (client) ID of the Entra app registration. */
   clientId: string;
   /** Client secret value of the app registration. Never logged, never sent to the browser. */
   clientSecret: string;
-  /** Lower-case email domains allowed in; empty means any address of the tenant. */
+  /** Lower-case email domains allowed in; empty means the domain is not tested. */
   allowedDomains: string[];
+  /** Lower-case tenant IDs allowed in; empty means the tenant is not tested. */
+  allowedTenantIds: string[];
+  /** Whether personal Microsoft accounts may sign in at all. Off unless explicitly enabled. */
+  allowPersonalAccounts: boolean;
 };
 
 const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+const listFromEnv = (value: string | undefined) =>
+  (value ?? "")
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+
 /**
- * Reads the configuration. Returns null unless the tenant ID, client ID and
- * client secret are all present and well formed: Microsoft sign-in then stays
- * switched off, rather than half working or opening to every Microsoft account.
+ * Reads the configuration. Returns null, which switches Microsoft sign-in off,
+ * unless the client ID and secret are set AND at least one allow-list (email
+ * domains or tenant IDs) is set. With no allow-list anyone with any Microsoft
+ * account could sign in and create an account, so that is refused outright. A
+ * malformed tenant ID also switches it off rather than silently loosening the rule.
  */
 export function getMicrosoftSsoConfig(): MicrosoftSsoConfig | null {
-  const tenantId = (process.env.MICROSOFT_SSO_TENANT_ID ?? "").trim().toLowerCase();
   const clientId = (process.env.MICROSOFT_SSO_CLIENT_ID ?? "").trim().toLowerCase();
   const clientSecret = (process.env.MICROSOFT_SSO_CLIENT_SECRET ?? "").trim();
-  if (!GUID_PATTERN.test(tenantId) || !GUID_PATTERN.test(clientId) || !clientSecret) return null;
-  const allowedDomains = (process.env.MICROSOFT_SSO_ALLOWED_DOMAINS ?? "")
-    .split(",")
-    .map((domain) => domain.trim().toLowerCase().replace(/^@/, ""))
-    .filter(Boolean);
-  return { tenantId, clientId, clientSecret, allowedDomains };
+  if (!GUID_PATTERN.test(clientId) || !clientSecret) return null;
+
+  const allowedDomains = listFromEnv(process.env.MICROSOFT_SSO_ALLOWED_DOMAINS).map((domain) => domain.replace(/^@/, ""));
+  const allowedTenantIds = listFromEnv(process.env.MICROSOFT_SSO_ALLOWED_TENANT_IDS);
+  if (allowedTenantIds.some((tenantId) => !GUID_PATTERN.test(tenantId))) return null;
+  if (allowedDomains.length === 0 && allowedTenantIds.length === 0) return null;
+
+  const allowPersonalAccounts = (process.env.MICROSOFT_SSO_ALLOW_PERSONAL_ACCOUNTS ?? "").trim().toLowerCase() === "true";
+  return { clientId, clientSecret, allowedDomains, allowedTenantIds, allowPersonalAccounts };
+}
+
+/**
+ * Microsoft sign-in address to use. `organizations` turns personal accounts
+ * away at Microsoft's door; `common` is used only when they are allowed.
+ */
+function authority(config: MicrosoftSsoConfig): string {
+  return `https://login.microsoftonline.com/${config.allowPersonalAccounts ? "common" : "organizations"}`;
 }
 
 /** What one sign-in attempt has to remember between leaving for Microsoft and coming back. */
@@ -86,7 +112,7 @@ export function beginSsoFlow(
     next,
     redirectUri: `${origin}${SSO_CALLBACK_PATH}`,
   };
-  const url = new URL(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/authorize`);
+  const url = new URL(`${authority(config)}/oauth2/v2.0/authorize`);
   url.search = new URLSearchParams({
     client_id: config.clientId,
     response_type: "code",
@@ -142,7 +168,7 @@ export async function exchangeCodeForIdToken(
 ): Promise<CodeExchange> {
   let response: Response;
   try {
-    response = await fetch(`https://login.microsoftonline.com/${config.tenantId}/oauth2/v2.0/token`, {
+    response = await fetch(`${authority(config)}/oauth2/v2.0/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams({
@@ -183,65 +209,139 @@ export async function exchangeCodeForIdToken(
   return { ok: true, idToken: body.id_token };
 }
 
-export type IdTokenClaims = {
+type IdTokenClaims = {
   iss?: unknown;
   aud?: unknown;
   tid?: unknown;
   nonce?: unknown;
   exp?: unknown;
+  nbf?: unknown;
   email?: unknown;
-  preferred_username?: unknown;
+  xms_edov?: unknown;
 };
 
-function decodeIdTokenClaims(idToken: string): IdTokenClaims | null {
-  const parts = idToken.split(".");
-  if (parts.length !== 3) return null;
+/** One of Microsoft's public signing keys, as published in its key set. */
+export type MicrosoftSigningKey = { kid?: string; kty?: string; n?: string; e?: string; issuer?: string };
+
+const SIGNING_KEYS_URL = "https://login.microsoftonline.com/common/discovery/v2.0/keys";
+const SIGNING_KEYS_TTL_MS = 60 * 60 * 1000;
+let signingKeysCache: { keys: MicrosoftSigningKey[]; fetchedAt: number } | null = null;
+
+/** Microsoft's current signing keys, cached for an hour and refreshed early when an unknown key ID turns up. */
+async function loadMicrosoftSigningKeys(forceRefresh: boolean): Promise<MicrosoftSigningKey[]> {
+  const fresh = signingKeysCache && Date.now() - signingKeysCache.fetchedAt < SIGNING_KEYS_TTL_MS;
+  // At most one early refresh a minute, so unknown key IDs cannot be used to hammer Microsoft.
+  const mayRefresh = !signingKeysCache || Date.now() - signingKeysCache.fetchedAt > 60 * 1000;
+  if (signingKeysCache && ((fresh && !forceRefresh) || !mayRefresh)) return signingKeysCache.keys;
+  const response = await fetch(SIGNING_KEYS_URL, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error(`signing keys: http ${response.status}`);
+  const body = (await response.json()) as { keys?: MicrosoftSigningKey[] };
+  signingKeysCache = { keys: Array.isArray(body.keys) ? body.keys : [], fetchedAt: Date.now() };
+  return signingKeysCache.keys;
+}
+
+function decodeJwtPart<T>(part: string): T | null {
   try {
-    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as unknown;
-    return claims && typeof claims === "object" ? (claims as IdTokenClaims) : null;
+    const value = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as unknown;
+    return value && typeof value === "object" ? (value as T) : null;
   } catch {
     return null;
   }
 }
 
-export type IdTokenCheck = { ok: true; email: string } | { ok: false; reason: string };
+export type IdTokenCheck = { ok: true; email: string; tenantId: string } | { ok: false; reason: string };
 
-const NOT_THIS_ORGANISATION =
-  "That Microsoft account is not part of the Abia State Government organisation. Sign in with your government work account.";
+const NOT_ALLOWED = "That Microsoft account is not allowed to sign in here. Use your government work account, or your password.";
+const UNREADABLE = "Microsoft sign-in returned something this site could not verify. Try again, or use your password.";
+const WRONG_SESSION = "That Microsoft sign-in does not belong to this browser session. Start again from this page.";
 
 /**
- * Applies the app's rule to an ID token before any session exists: it must be
- * for this app, from the configured tenant, answering this attempt's nonce,
- * unexpired, and (if domains are configured) from an allowed email domain.
+ * Verifies an ID token and applies the app's rule, before any session exists.
  *
- * The token came straight from Microsoft's token endpoint over TLS, and
- * Supabase verifies its signature before creating a session, so this reads the
- * claims without re-verifying the signature.
+ * Verification, as Microsoft prescribes for a multi-tenant app: RS256
+ * signature against Microsoft's published keys; audience is this app; issuer
+ * is `https://login.microsoftonline.com/<tid>/v2.0` for the token's own `tid`
+ * and is one the signing key may sign for; nonce answers this attempt; not
+ * expired.
+ *
+ * The rule: personal accounts only if enabled; the tenant must be in the
+ * tenant allow-list if one is set; the email domain must be in the domain
+ * allow-list if one is set. Every list that is set must be satisfied.
+ *
+ * The email address must be one Microsoft vouches for (`xms_edov` true). In a
+ * multi-tenant app the plain `email` claim can be set to anything by a foreign
+ * tenant's administrator, which would defeat the domain list and, because
+ * Supabase joins accounts by email address, could hand over an existing
+ * account. So an unverified address is refused whatever lists are set.
  */
-export function checkIdToken(
+export async function verifyIdToken(
   idToken: string,
   config: MicrosoftSsoConfig,
   flow: SsoFlow,
-  nowSeconds = Math.floor(Date.now() / 1000)
-): IdTokenCheck {
-  const claims = decodeIdTokenClaims(idToken);
-  const unreadable = "Microsoft sign-in returned something this site could not read. Try again, or use your password.";
-  if (!claims) return { ok: false, reason: unreadable };
+  options: {
+    nowSeconds?: number;
+    /** Replaces the fetch of Microsoft's key set (tests). */
+    loadKeys?: (forceRefresh: boolean) => Promise<MicrosoftSigningKey[]>;
+  } = {}
+): Promise<IdTokenCheck> {
+  const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000);
+  const loadKeys = options.loadKeys ?? loadMicrosoftSigningKeys;
+
+  const parts = idToken.split(".");
+  if (parts.length !== 3) return { ok: false, reason: UNREADABLE };
+  const header = decodeJwtPart<{ alg?: unknown; kid?: unknown }>(parts[0]);
+  const claims = decodeJwtPart<IdTokenClaims>(parts[1]);
+  if (!header || !claims || header.alg !== "RS256" || typeof header.kid !== "string") {
+    return { ok: false, reason: UNREADABLE };
+  }
+
+  let signingKey: MicrosoftSigningKey | undefined;
+  try {
+    signingKey = (await loadKeys(false)).find((key) => key.kid === header.kid);
+    if (!signingKey) signingKey = (await loadKeys(true)).find((key) => key.kid === header.kid);
+  } catch {
+    return { ok: false, reason: "Microsoft could not be reached to verify the sign-in. Try again shortly, or use your password." };
+  }
+  if (!signingKey || signingKey.kty !== "RSA" || !signingKey.n || !signingKey.e) return { ok: false, reason: UNREADABLE };
+  let signatureValid = false;
+  try {
+    const publicKey = createPublicKey({ key: { kty: "RSA", n: signingKey.n, e: signingKey.e }, format: "jwk" });
+    signatureValid = verifySignature(
+      "RSA-SHA256",
+      Buffer.from(`${parts[0]}.${parts[1]}`),
+      publicKey,
+      Buffer.from(parts[2], "base64url")
+    );
+  } catch {
+    signatureValid = false;
+  }
+  if (!signatureValid) return { ok: false, reason: UNREADABLE };
 
   const audiences = (Array.isArray(claims.aud) ? claims.aud : [claims.aud]).map((aud) => String(aud).toLowerCase());
-  if (!audiences.includes(config.clientId)) return { ok: false, reason: unreadable };
+  if (!audiences.includes(config.clientId)) return { ok: false, reason: UNREADABLE };
 
-  const issuer = typeof claims.iss === "string" ? claims.iss.toLowerCase().replace(/\/+$/, "") : "";
-  const tenant = typeof claims.tid === "string" ? claims.tid.toLowerCase() : "";
-  if (issuer !== `https://login.microsoftonline.com/${config.tenantId}/v2.0` || tenant !== config.tenantId) {
-    return { ok: false, reason: NOT_THIS_ORGANISATION };
+  const tenantId = typeof claims.tid === "string" ? claims.tid.toLowerCase() : "";
+  const issuer = typeof claims.iss === "string" ? claims.iss : "";
+  if (!GUID_PATTERN.test(tenantId) || issuer !== `https://login.microsoftonline.com/${tenantId}/v2.0`) {
+    return { ok: false, reason: UNREADABLE };
+  }
+  // Each key says which issuers it may sign for: every tenant, or the personal-accounts tenant only.
+  if (!signingKey.issuer || signingKey.issuer.replace("{tenantid}", tenantId) !== issuer) {
+    return { ok: false, reason: UNREADABLE };
   }
 
-  if (typeof claims.nonce !== "string" || claims.nonce !== sha256Hex(flow.nonce)) {
-    return { ok: false, reason: "That Microsoft sign-in does not belong to this browser session. Start again from this page." };
-  }
+  if (typeof claims.nonce !== "string" || claims.nonce !== sha256Hex(flow.nonce)) return { ok: false, reason: WRONG_SESSION };
   if (typeof claims.exp !== "number" || claims.exp < nowSeconds - 300) {
     return { ok: false, reason: "That Microsoft sign-in has expired. Start again from this page." };
+  }
+  if (typeof claims.nbf === "number" && claims.nbf > nowSeconds + 300) return { ok: false, reason: UNREADABLE };
+
+  const isPersonal = tenantId === PERSONAL_ACCOUNTS_TENANT_ID;
+  if (isPersonal && !config.allowPersonalAccounts) {
+    return { ok: false, reason: "Personal Microsoft accounts cannot sign in here. Use your government work account, or your password." };
+  }
+  if (config.allowedTenantIds.length > 0 && !isPersonal && !config.allowedTenantIds.includes(tenantId)) {
+    return { ok: false, reason: NOT_ALLOWED };
   }
 
   const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
@@ -252,22 +352,37 @@ export function checkIdToken(
         "Your Microsoft account has no email address on it, which this site needs. Ask your IT administrator to add one, or use your password.",
     };
   }
+  const emailVerified = claims.xms_edov === true || claims.xms_edov === "true" || claims.xms_edov === "1";
+  if (!emailVerified) {
+    if (claims.xms_edov === undefined) {
+      console.error("Microsoft sign-in: the ID token has no xms_edov claim. Add the optional claim to the app registration (README, Setting up Microsoft sign-in).");
+    }
+    return {
+      ok: false,
+      reason:
+        "Microsoft did not confirm that your email address belongs to your organisation, so this site cannot accept it. Use your password and tell the administrator.",
+    };
+  }
   if (config.allowedDomains.length > 0) {
     const domain = email.slice(email.lastIndexOf("@") + 1);
     if (!config.allowedDomains.includes(domain)) {
-      return { ok: false, reason: `Accounts at ${domain} are not allowed to sign in here. Use your government work account.` };
+      return { ok: false, reason: `Accounts at ${domain} are not allowed to sign in here. Use your government work account, or your password.` };
     }
   }
-  return { ok: true, email };
+  return { ok: true, email, tenantId };
 }
 
 /** Readable text for the errors Microsoft sends back to the callback. */
 export function describeProviderError(error: string, description: string | null): string {
+  const code = /AADSTS\d+/.exec(description ?? "")?.[0] ?? "";
+  // The person's own organisation has to approve the app before its staff can use it.
+  if (["AADSTS65001", "AADSTS90094", "AADSTS900941", "AADSTS650052", "AADSTS50105"].includes(code)) {
+    return "Your organisation's Microsoft administrator has to approve the Abia Dashboard app before you can sign in with Microsoft. Use your password meanwhile.";
+  }
+  // The account is of a kind this sign-in does not take (for example a personal account).
+  if (["AADSTS50020", "AADSTS500208", "AADSTS50177", "AADSTS50178", "AADSTS9002346"].includes(code)) return NOT_ALLOWED;
   if (error === "access_denied") {
     return "Microsoft sign-in was cancelled, or your organisation did not allow it. Try again or use your password.";
   }
-  // AADSTS50020 and friends: the account is from a directory other than the configured tenant.
-  if (/AADSTS(50020|500208|90072|50177|50178)/.test(description ?? "")) return NOT_THIS_ORGANISATION;
-  const code = /AADSTS\d+/.exec(description ?? "")?.[0];
   return `Microsoft sign-in failed${code ? ` (${code})` : ""}. Try again or use your password.`;
 }
