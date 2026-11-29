@@ -4,6 +4,7 @@ import { Flash } from "@/components/forms";
 import { PageHeader, SectionTitle } from "@/components/ui";
 import { isEmailConfigured } from "@/lib/email";
 import { getAdminClient } from "@/lib/supabase-admin";
+import { requireSuperAdmin } from "@/lib/manage-access";
 import { sendTestDigest, removeSubscriber } from "./actions";
 
 export const metadata = { title: "Digest subscriptions" };
@@ -34,6 +35,7 @@ export default async function ManageSubscriptionsPage({
   searchParams: Promise<{ msg?: string; err?: string }>;
 }) {
   const { msg, err } = await searchParams;
+  await requireSuperAdmin("/manage/subscriptions");
   const admin = getAdminClient();
   const emailReady = isEmailConfigured();
 

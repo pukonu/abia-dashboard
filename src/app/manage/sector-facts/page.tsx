@@ -2,6 +2,7 @@ import { DemoModeNotice, Flash } from "@/components/forms";
 import RecordFormModal from "@/components/manage/RecordFormModal";
 import { CardList, Crumbs, EmptyState, PageHeader } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
+import { requireSuperAdmin } from "@/lib/manage-access";
 import type { FieldSpec } from "@/lib/manage-config";
 import { createSectorFact, deleteSectorFact } from "./actions";
 
@@ -13,6 +14,7 @@ export default async function ManageSectorFactsPage({
   searchParams: Promise<{ msg?: string; err?: string }>;
 }) {
   const { msg, err } = await searchParams;
+  await requireSuperAdmin("/manage/sector-facts");
   const data = await loadDashboardData();
   const disabled = data.mode !== "live";
   const sectorName = (id: string) => data.sectors.find((sector) => sector.id === id)?.name ?? "Unknown sector";

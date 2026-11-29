@@ -12,6 +12,16 @@ import {
   parseScoreOptionsText,
   resolveIndicatorScoreOptions,
 } from "@/lib/indicator-input";
+import {
+  canEnterResults,
+  canManageFramework,
+  getManageAccess,
+  RESULT_ACCESS_DENIED,
+  resultWriteChecker,
+  SUPER_ADMIN_ONLY,
+  type ManageAccess,
+  type ResultLocation,
+} from "@/lib/manage-access";
 import { getDataset } from "@/lib/manage-config";
 import { getServerUser } from "@/lib/supabase-auth";
 import { ensureEvidenceBucket, evidenceBucket, getAdminClient } from "@/lib/supabase-admin";
@@ -22,9 +32,10 @@ import { isProvisionalPeriodId, periodBoundsForDate, provisionalStartDate } from
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-async function requireAdmin(backTo: string): Promise<SupabaseClient> {
-  const user = await getServerUser();
-  if (!user) {
+/** Signed in, live mode and a service-role client — plus the caller's role. */
+async function requireWriter(backTo: string): Promise<{ admin: SupabaseClient; access: ManageAccess }> {
+  const access = await getManageAccess();
+  if (!access) {
     redirect(`/login?next=${encodeURIComponent(backTo)}`);
   }
   const mode = await getDataMode();
@@ -35,13 +46,40 @@ async function requireAdmin(backTo: string): Promise<SupabaseClient> {
   if (!admin) {
     redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — writes are disabled.")}`);
   }
+  return { admin, access };
+}
+
+/** Framework datasets (sectors, indicators, facilities …): Super Admins only. */
+async function requireAdmin(backTo: string): Promise<SupabaseClient> {
+  const { admin, access } = await requireWriter(backTo);
+  if (!canManageFramework(access)) {
+    redirect(`/manage/results?err=${encodeURIComponent(SUPER_ADMIN_ONLY)}`);
+  }
   return admin;
 }
 
-async function getInlineAdmin(): Promise<{ admin?: SupabaseClient; error?: string }> {
-  const user = await getServerUser();
-  if (!user) {
+/** Result entry: any role except Guest; each result is then checked by location. */
+async function requireResultWriter(
+  backTo: string
+): Promise<{ admin: SupabaseClient; canWrite: (location: ResultLocation) => Promise<boolean> }> {
+  const { admin, access } = await requireWriter(backTo);
+  if (!canEnterResults(access)) {
+    redirect(`/?err=${encodeURIComponent("Your account has view-only access.")}`);
+  }
+  return { admin, canWrite: resultWriteChecker(admin, access) };
+}
+
+async function getInlineResultWriter(): Promise<{
+  admin?: SupabaseClient;
+  canWrite?: (location: ResultLocation) => Promise<boolean>;
+  error?: string;
+}> {
+  const access = await getManageAccess();
+  if (!access) {
     return { error: "Please sign in to manage data." };
+  }
+  if (!canEnterResults(access)) {
+    return { error: "Your account has view-only access." };
   }
   const mode = await getDataMode();
   if (mode !== "live") {
@@ -51,7 +89,7 @@ async function getInlineAdmin(): Promise<{ admin?: SupabaseClient; error?: strin
   if (!admin) {
     return { error: "SUPABASE_SERVICE_ROLE_KEY is not set in .env — writes are disabled." };
   }
-  return { admin };
+  return { admin, canWrite: resultWriteChecker(admin, access) };
 }
 
 function fail(backTo: string, message: string): never {
@@ -553,7 +591,7 @@ async function ensurePeriodRow(
 export async function ensureReportingPeriod(
   formData: FormData
 ): Promise<{ ok: true; id: string; label: string } | { ok: false; error: string }> {
-  const inline = await getInlineAdmin();
+  const inline = await getInlineResultWriter();
   if (!inline.admin) return { ok: false, error: inline.error ?? "Writes are disabled." };
   const frequencyRaw = strOrNull(formData.get("frequency"));
   const startDate = strOrNull(formData.get("start_date"));
@@ -712,7 +750,7 @@ async function uploadResultEvidence(
 
 export async function saveResult(formData: FormData) {
   const backTo = "/manage/results";
-  const admin = await requireAdmin(backTo);
+  const { admin, canWrite } = await requireResultWriter(backTo);
 
   const indicator_id = strOrNull(formData.get("indicator_id"));
   const time_period_id = strOrNull(formData.get("time_period_id"));
@@ -722,6 +760,9 @@ export async function saveResult(formData: FormData) {
   const abia_value = numOrNull(formData.get("abia_value"));
   if (!indicator_id || !time_period_id) fail(backTo, "Indicator and time period are required.");
   if (abia_value === null) fail(backTo, "Abia value is required and must be a number.");
+  if (!(await canWrite({ indicatorId: indicator_id, entityId: entity_id, lgaId: lga_id }))) {
+    fail(backTo, RESULT_ACCESS_DENIED);
+  }
 
   const periodMismatch = await assertPeriodMatchesIndicatorFrequency(admin, indicator_id, time_period_id);
   if (periodMismatch) fail(backTo, periodMismatch);
@@ -761,8 +802,8 @@ export async function saveResult(formData: FormData) {
 export async function saveResultRow(
   formData: FormData
 ): Promise<{ ok: true; uploaded: number } | { ok: false; error: string }> {
-  const inline = await getInlineAdmin();
-  if (!inline.admin) return { ok: false, error: inline.error ?? "Writes are disabled." };
+  const inline = await getInlineResultWriter();
+  if (!inline.admin || !inline.canWrite) return { ok: false, error: inline.error ?? "Writes are disabled." };
   const admin = inline.admin;
 
   const indicator_id = strOrNull(formData.get("indicator_id"));
@@ -775,6 +816,9 @@ export async function saveResultRow(
   }
   if (abia_value === null) {
     return { ok: false, error: "A value is required before this row can be saved." };
+  }
+  if (!(await inline.canWrite({ indicatorId: indicator_id, entityId: entity_id, lgaId: lga_id }))) {
+    return { ok: false, error: RESULT_ACCESS_DENIED };
   }
 
   const resolvedPeriod = await resolveTimePeriodId(admin, formData, indicator_id);
@@ -820,10 +864,13 @@ export async function saveResultRow(
  */
 export async function clearStateOverride(formData: FormData) {
   const backTo = resolveBack(formData, "/manage/results");
-  const admin = await requireAdmin(backTo);
+  const { admin, canWrite } = await requireResultWriter(backTo);
   const indicator_id = strOrNull(formData.get("indicator_id"));
   const time_period_id = strOrNull(formData.get("time_period_id"));
   if (!indicator_id || !time_period_id) fail(backTo, "Indicator and time period are required.");
+  if (!(await canWrite({ indicatorId: indicator_id, entityId: null, lgaId: null }))) {
+    fail(backTo, RESULT_ACCESS_DENIED);
+  }
 
   const indicator = await admin.from("indicators").select(INDICATOR_COLUMNS).eq("id", indicator_id).single();
   if (indicator.error) fail(backTo, `Could not load indicator: ${indicator.error.message}`);
@@ -849,7 +896,7 @@ export async function clearStateOverride(formData: FormData) {
  */
 export async function saveResultsBatch(formData: FormData) {
   const backTo = "/manage/results";
-  const admin = await requireAdmin(backTo);
+  const { admin, canWrite } = await requireResultWriter(backTo);
 
   const time_period_id = strOrNull(formData.get("time_period_id"));
   const entity_id = strOrNull(formData.get("entity_id"));
@@ -871,6 +918,13 @@ export async function saveResultsBatch(formData: FormData) {
     });
   }
   if (rows.length === 0) fail(backTo, "Fill at least one indicator value before saving.");
+
+  // Check every row before writing any, so a refused batch saves nothing.
+  for (const row of rows) {
+    if (!(await canWrite({ indicatorId: row.indicatorId, entityId: entity_id, lgaId: lga_id }))) {
+      fail(backTo, RESULT_ACCESS_DENIED);
+    }
+  }
 
   for (const row of rows) {
     const mismatch = await assertPeriodMatchesIndicatorFrequency(admin, row.indicatorId, time_period_id);
@@ -972,7 +1026,7 @@ function parseCsv(text: string): string[][] {
 
 export async function importResultsCsv(formData: FormData) {
   const backTo = "/manage/results";
-  const admin = await requireAdmin(backTo);
+  const { admin, canWrite } = await requireResultWriter(backTo);
 
   const file = formData.get("csv");
   if (!(file instanceof File) || file.size === 0) fail(backTo, "Choose a CSV file to upload.");
@@ -1010,6 +1064,10 @@ export async function importResultsCsv(formData: FormData) {
     const entityId = get("entity_id") || null;
     const lgaId = get("lga_id") || null;
     const overrideNote = get("override_note") || null;
+    if (!(await canWrite({ indicatorId, entityId, lgaId }))) {
+      errors.push(`Row ${idx + 2}: ${RESULT_ACCESS_DENIED}`);
+      continue;
+    }
     const indicator = await admin.from("indicators").select(INDICATOR_COLUMNS).eq("id", indicatorId).single();
     if (indicator.error) {
       errors.push(`Row ${idx + 2}: could not load indicator "${indicatorId}"`);

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getDataMode } from "@/lib/data-mode";
-import { getServerUser } from "@/lib/supabase-auth";
+import { canManageFramework, getManageAccess, requireSuperAdmin, SUPER_ADMIN_ONLY } from "@/lib/manage-access";
 import { getAdminClient } from "@/lib/supabase-admin";
 import type { DashboardChartType, DashboardScope } from "@/lib/types";
 
@@ -15,10 +15,8 @@ const CHART_TYPES: DashboardChartType[] = ["trend", "bar", "radar", "stat", "pie
 /* ------------------------------------------------------------------ */
 
 async function requireAdmin(backTo: string): Promise<SupabaseClient> {
-  const user = await getServerUser();
-  if (!user) {
-    redirect(`/login?next=${encodeURIComponent(backTo)}`);
-  }
+  // Custom dashboards are part of the framework: Super Admins only.
+  await requireSuperAdmin(backTo);
   const mode = await getDataMode();
   if (mode !== "live") {
     redirect(`${backTo}?err=${encodeURIComponent("You are viewing demo data. Switch to Live mode (sidebar) to save real data.")}`);
@@ -31,8 +29,9 @@ async function requireAdmin(backTo: string): Promise<SupabaseClient> {
 }
 
 async function getInlineAdmin(): Promise<{ admin?: SupabaseClient; error?: string }> {
-  const user = await getServerUser();
-  if (!user) return { error: "Please sign in to manage dashboards." };
+  const access = await getManageAccess();
+  if (!access) return { error: "Please sign in to manage dashboards." };
+  if (!canManageFramework(access)) return { error: SUPER_ADMIN_ONLY };
   const mode = await getDataMode();
   if (mode !== "live") {
     return { error: "You are viewing demo data. Switch to Live mode to save real dashboards." };

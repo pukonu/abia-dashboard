@@ -3,6 +3,7 @@ import RecordFormModal from "@/components/manage/RecordFormModal";
 import { CardList, Crumbs, EmptyState, PageHeader, RowLink } from "@/components/ui";
 import { widgetsOf } from "@/lib/dashboards";
 import { loadDashboardData } from "@/lib/datasource";
+import { requireSuperAdmin } from "@/lib/manage-access";
 import type { FieldSpec } from "@/lib/manage-config";
 import { createDashboard } from "./actions";
 
@@ -14,6 +15,7 @@ export default async function ManageDashboardsPage({
   searchParams: Promise<{ msg?: string; err?: string }>;
 }) {
   const { msg, err } = await searchParams;
+  await requireSuperAdmin("/manage/dashboards");
   const data = await loadDashboardData();
   const disabled = data.mode !== "live";
 

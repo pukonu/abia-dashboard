@@ -5,6 +5,7 @@ import RecordFormModal from "@/components/manage/RecordFormModal";
 import StatCard from "@/components/manage/StatCard";
 import { CardList, Crumbs, EmptyState, PageHeader, RowLink, Tabs } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
+import { requireSuperAdmin } from "@/lib/manage-access";
 import {
   facilityFormContext,
   getDataset,
@@ -21,6 +22,7 @@ export default async function DatasetPage({
   searchParams: Promise<{ tab?: string; msg?: string; err?: string }>;
 }) {
   const { dataset } = await params;
+  await requireSuperAdmin(`/manage/${dataset}`);
   const { tab: rawTab, msg, err } = await searchParams;
   const spec = getDataset(dataset);
   if (!spec) notFound();

@@ -5,11 +5,10 @@ import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getDataMode } from "@/lib/data-mode";
 import { getAdminClient } from "@/lib/supabase-admin";
-import { getServerUser } from "@/lib/supabase-auth";
+import { requireSuperAdmin } from "@/lib/manage-access";
 
 async function requireAdmin(backTo: string): Promise<SupabaseClient> {
-  const user = await getServerUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(backTo)}`);
+  await requireSuperAdmin(backTo);
   const mode = await getDataMode();
   if (mode !== "live") {
     redirect(`${backTo}?err=${encodeURIComponent("You are viewing demo data. Switch to Live mode to save sector facts.")}`);

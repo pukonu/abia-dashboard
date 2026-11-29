@@ -24,7 +24,7 @@ import { buildSectorSlides } from "@/lib/presentation-slides";
 import { sectorDashboardThematic } from "@/lib/sector-dashboard";
 import { computeDashboard, delta } from "@/lib/scoring";
 import { securityLandingInsights } from "@/lib/security-insights";
-import { getServerUser } from "@/lib/supabase-auth";
+import { canEnterResults, canManageFramework, getManageAccess } from "@/lib/manage-access";
 import { isFacilityCollected, reportsAtState } from "@/lib/indicator-collection";
 
 const FREQ_LABEL: Record<string, string> = {
@@ -152,8 +152,10 @@ export default async function SectorPage({
   const showDemoChrome = !isLive;
   const showLiveThematicNav = isLive && hasSectorDashboards;
   const effectiveThematic = liveEmpty ? null : selectedThematic;
-  const user = await getServerUser();
-  const canEditIndicators = isLive && Boolean(user) && !lgaContext;
+  // Inline editing follows the Manage roles; the server actions re-check each save.
+  const access = await getManageAccess();
+  const canEnter = Boolean(access && canEnterResults(access));
+  const canEditIndicators = isLive && canEnter && !lgaContext;
   const presentationSlides = buildSectorSlides(data, c, sector);
 
   return (
@@ -218,7 +220,7 @@ export default async function SectorPage({
       )}
 
       {!liveEmpty && (
-        <FeaturedIndicators data={data} c={c} sector={sector} lga={lgaContext} canEdit={isLive && Boolean(user)} />
+        <FeaturedIndicators data={data} c={c} sector={sector} lga={lgaContext} canEdit={isLive && Boolean(access && canManageFramework(access))} />
       )}
 
       {!lgaContext && hasSectorDashboardTheme && (

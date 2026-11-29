@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createServerSupabase, getServerUser } from "@/lib/supabase-auth";
+import { requireSuperAdmin } from "@/lib/manage-access";
+import { createServerSupabase } from "@/lib/supabase-auth";
 import { getAdminClient } from "@/lib/supabase-admin";
 
 function safeManagePath(value: string | null | undefined): string {
@@ -70,6 +71,13 @@ export async function bootstrapManageUser(formData: FormData) {
   if (created.error) {
     redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(created.error.message)}`);
   }
+  // The first account is the Super Admin; without a role row it would be a Guest.
+  const granted = await admin
+    .from("manage_user_roles")
+    .upsert({ user_id: created.data.user.id, role: "super_admin", updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+  if (granted.error) {
+    redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(`Account created, but its Super Admin role could not be saved: ${granted.error.message}`)}`);
+  }
 
   const supabase = await createServerSupabase();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -80,17 +88,9 @@ export async function bootstrapManageUser(formData: FormData) {
   redirect(next);
 }
 
-async function requireManageUser(backTo: string) {
-  const user = await getServerUser();
-  if (!user) {
-    redirect(`/login?next=${encodeURIComponent(backTo)}`);
-  }
-  return user;
-}
-
 export async function createManageUser(formData: FormData) {
   const backTo = "/manage/users";
-  await requireManageUser(backTo);
+  await requireSuperAdmin(backTo);
   const admin = getAdminClient();
   if (!admin) redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — user management is disabled.")}`);
 
@@ -159,12 +159,16 @@ async function saveUserAccess(
 
 export async function updateManageUserAccess(formData: FormData) {
   const backTo = "/manage/users";
-  await requireManageUser(backTo);
+  const current = await requireSuperAdmin(backTo);
   const admin = getAdminClient();
   if (!admin) redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — user management is disabled.")}`);
 
   const userId = asString(formData.get("user_id"));
   if (!userId) redirect(`${backTo}?err=${encodeURIComponent("Missing user id.")}`);
+  // Stops a Super Admin locking themselves out by changing their own role.
+  if (userId === current.userId && asString(formData.get("role")) !== "super_admin") {
+    redirect(`${backTo}?err=${encodeURIComponent("You cannot remove your own Super Admin role. Ask another Super Admin to change it.")}`);
+  }
   const access = await saveUserAccess(admin, userId, formData);
   revalidatePath("/manage/users");
   redirect(
@@ -176,13 +180,13 @@ export async function updateManageUserAccess(formData: FormData) {
 
 export async function deleteManageUser(formData: FormData) {
   const backTo = "/manage/users";
-  const currentUser = await requireManageUser(backTo);
+  const currentUser = await requireSuperAdmin(backTo);
   const admin = getAdminClient();
   if (!admin) redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — user management is disabled.")}`);
 
   const userId = asString(formData.get("user_id"));
   if (!userId) redirect(`${backTo}?err=${encodeURIComponent("Missing user id.")}`);
-  if (userId === currentUser.id) {
+  if (userId === currentUser.userId) {
     redirect(`${backTo}?err=${encodeURIComponent("You cannot delete the user you are currently signed in as.")}`);
   }
 

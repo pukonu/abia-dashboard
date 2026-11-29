@@ -10,16 +10,22 @@ import {
   Upload,
 } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { DemoModeNotice } from "@/components/forms";
 import { DatasetIcon } from "@/components/manage/dataset-icons";
 import StatCard from "@/components/manage/StatCard";
 import { PageHeader, SectionTitle } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
+import { canManageFramework, getManageAccess } from "@/lib/manage-access";
 import { DATASETS } from "@/lib/manage-config";
 
 export const metadata = { title: "Manage" };
 
 export default async function ManagePage() {
+  // The hub is the Super Admin's console; everyone else goes straight to result entry.
+  const access = await getManageAccess();
+  if (!access) redirect("/login?next=/manage");
+  if (!canManageFramework(access)) redirect("/manage/results");
   const data = await loadDashboardData();
 
   const counts: Record<string, number> = {

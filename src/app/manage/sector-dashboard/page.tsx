@@ -3,6 +3,7 @@ import { DemoModeNotice, Flash } from "@/components/forms";
 import SectorDashboardEntry from "@/components/manage/SectorDashboardEntry";
 import { ActionLink, Crumbs, PageHeader } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
+import { requireResultEntryAccess } from "@/lib/manage-access";
 import { indicatorFrequency } from "@/lib/indicator-frequency";
 import { saveResultRow } from "../actions";
 import { reportsAtState } from "@/lib/indicator-collection";
@@ -15,6 +16,7 @@ export default async function SectorDashboardDataPage({
   searchParams: Promise<{ msg?: string; err?: string; sector?: string }>;
 }) {
   const { msg, err, sector: sectorParam } = await searchParams;
+  await requireResultEntryAccess("/manage/sector-dashboard");
   const data = await loadDashboardData();
   const live = data.mode === "live";
 

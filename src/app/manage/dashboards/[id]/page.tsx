@@ -7,6 +7,7 @@ import GhostTitleField from "@/components/manage/GhostTitleField";
 import { Crumbs } from "@/components/ui";
 import { dashboardIndicatorData, widgetsOf } from "@/lib/dashboards";
 import { loadDashboardData } from "@/lib/datasource";
+import { requireSuperAdmin } from "@/lib/manage-access";
 import { computeDashboard } from "@/lib/scoring";
 import { deleteDashboard, patchDashboard } from "../actions";
 
@@ -20,6 +21,7 @@ export default async function DashboardBuilderPage({
   searchParams: Promise<{ msg?: string; err?: string }>;
 }) {
   const { id } = await params;
+  await requireSuperAdmin(`/manage/dashboards/${id}`);
   const { msg, err } = await searchParams;
   const data = await loadDashboardData();
   const dashboard = data.dashboards.find((d) => d.id === id);

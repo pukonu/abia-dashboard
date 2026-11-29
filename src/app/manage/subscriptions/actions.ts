@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { sendWeeklyDigest } from "@/lib/digest";
+import { requireSuperAdmin } from "@/lib/manage-access";
 import { getAdminClient } from "@/lib/supabase-admin";
 
 function isRedirectError(err: unknown): boolean {
@@ -15,6 +16,7 @@ function isRedirectError(err: unknown): boolean {
 }
 
 export async function sendTestDigest(formData: FormData) {
+  await requireSuperAdmin("/manage/subscriptions");
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   if (!email) {
     redirect("/manage/subscriptions?err=" + encodeURIComponent("Missing email."));
@@ -42,6 +44,7 @@ export async function sendTestDigest(formData: FormData) {
 }
 
 export async function removeSubscriber(formData: FormData) {
+  await requireSuperAdmin("/manage/subscriptions");
   const id = String(formData.get("id") ?? "").trim();
   if (!id) {
     redirect("/manage/subscriptions?err=" + encodeURIComponent("Missing subscriber id."));

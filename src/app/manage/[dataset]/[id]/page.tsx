@@ -6,6 +6,7 @@ import GhostTitleField from "@/components/manage/GhostTitleField";
 import RecordFormModal from "@/components/manage/RecordFormModal";
 import { CardList, Crumbs, EmptyState, RowLink, Tabs } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
+import { requireSuperAdmin } from "@/lib/manage-access";
 import { formatScoreOptionsText } from "@/lib/indicator-input";
 import {
   childRows,
@@ -28,6 +29,7 @@ export default async function RecordDetailPage({
   searchParams: Promise<{ tab?: string; msg?: string; err?: string }>;
 }) {
   const { dataset, id } = await params;
+  await requireSuperAdmin(`/manage/${dataset}/${id}`);
   const { tab: rawTab, msg, err } = await searchParams;
   const spec = getDataset(dataset);
   if (!spec) notFound();

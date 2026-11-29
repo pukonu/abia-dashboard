@@ -1,8 +1,6 @@
-import { redirect } from "next/navigation";
 import { Flash } from "@/components/forms";
 import { Crumbs, PageHeader, SectionTitle } from "@/components/ui";
-import { MANAGE_ROLE_OPTIONS } from "@/lib/manage-access";
-import { getServerUser } from "@/lib/supabase-auth";
+import { MANAGE_ROLE_OPTIONS, requireSuperAdmin } from "@/lib/manage-access";
 import { getAdminClient } from "@/lib/supabase-admin";
 import { createManageUser, deleteManageUser, updateManageUserAccess } from "../auth-actions";
 
@@ -67,8 +65,7 @@ export default async function ManageUsersPage({
   searchParams: Promise<{ msg?: string; err?: string }>;
 }) {
   const { msg, err } = await searchParams;
-  const currentUser = await getServerUser();
-  if (!currentUser) redirect("/login?next=/manage/users");
+  const currentUser = await requireSuperAdmin("/manage/users");
 
   const admin = getAdminClient();
   if (!admin) {
@@ -161,7 +158,7 @@ export default async function ManageUsersPage({
                 <div className="mt-0.5 text-xs text-zinc-500">
                   Created {new Date(user.created_at).toLocaleString("en-NG")}
                   {user.last_sign_in_at ? ` · Last sign-in ${new Date(user.last_sign_in_at).toLocaleString("en-NG")}` : " · Never signed in"}
-                  {user.id === currentUser.id ? " · Current session" : ""}
+                  {user.id === currentUser.userId ? " · Current session" : ""}
                 </div>
                 <details className="mt-2">
                   <summary className="cursor-pointer text-xs font-semibold text-zinc-700">
@@ -200,7 +197,7 @@ export default async function ManageUsersPage({
                 >
                   {user.banned_until ? "Disabled" : "Active"}
                 </span>
-                {user.id !== currentUser.id && (
+                {user.id !== currentUser.userId && (
                   <form action={deleteManageUser}>
                     <input type="hidden" name="user_id" value={user.id} />
                     <button

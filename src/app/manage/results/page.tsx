@@ -2,6 +2,7 @@ import { DemoModeNotice, Flash } from "@/components/forms";
 import ResultWizard from "@/components/manage/ResultWizard";
 import { ActionLink, Crumbs, PageHeader, SectionTitle } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
+import { requireResultEntryAccess } from "@/lib/manage-access";
 import {
   collectedAt,
   coverageLabel,
@@ -22,6 +23,7 @@ export default async function ResultsEntryPage({
   searchParams: Promise<{ msg?: string; err?: string }>;
 }) {
   const { msg, err } = await searchParams;
+  await requireResultEntryAccess("/manage/results");
   const data = await loadDashboardData();
   const live = data.mode === "live";
 

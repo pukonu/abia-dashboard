@@ -3,6 +3,7 @@ import { Flash } from "@/components/forms";
 import { PageHeader } from "@/components/ui";
 import { nextAutoBuildId } from "@/lib/pwa-build-id";
 import { getAdminClient } from "@/lib/supabase-admin";
+import { requireSuperAdmin } from "@/lib/manage-access";
 import {
   clearForceFlags,
   forceReloadToLatest,
@@ -31,6 +32,7 @@ export default async function ManagePwaReleasePage({
   searchParams: Promise<{ msg?: string; err?: string }>;
 }) {
   const { msg, err } = await searchParams;
+  await requireSuperAdmin("/manage/pwa-release");
   const admin = getAdminClient();
 
   let row: ConfigRow | null = null;

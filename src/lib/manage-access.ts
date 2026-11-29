@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAdminClient } from "./supabase-admin";
 import { getServerUser } from "./supabase-auth";
 
@@ -54,11 +55,85 @@ export async function requireResultEntryAccess(backTo = "/manage/results"): Prom
   return access;
 }
 
-export function canWriteMda(access: ManageAccess, mdaId: string | null): boolean {
-  if (access.role === "super_admin") return true;
-  if (!mdaId) return false;
-  // Analysts without assignments may enter results across all MDAs; an
-  // assignment list narrows that permission. MDA Admins always need one.
-  if (access.role === "data_analyst" && access.mdaIds.length === 0) return true;
-  return access.mdaIds.includes(mdaId);
+/** Framework, dashboards, users and settings are for Super Admins only. */
+export function canManageFramework(access: ManageAccess): boolean {
+  return access.role === "super_admin";
 }
+
+/** Every role except Guest may enter some results; which ones is decided per result. */
+export function canEnterResults(access: ManageAccess): boolean {
+  return access.role !== "guest";
+}
+
+export type ResultLocation = {
+  indicatorId: string;
+  entityId: string | null;
+  lgaId: string | null;
+};
+
+/**
+ * Builds a per-request check of whether this user may write a result at a
+ * location. It applies the same rule as the database's `can_write_result`
+ * (migration 18), which governs the PWA and native app; the webapp writes with
+ * the service role, so it has to apply the rule itself:
+ *
+ *   super_admin, data_analyst  any result
+ *   mda_admin                  facilities of their MDAs; otherwise indicators
+ *                              their MDAs are responsible for
+ *   lga_officer                returns for their LGAs and facilities inside them
+ *   guest                      nothing
+ *
+ * Lookups are cached, so one checker can vet a whole batch or CSV import.
+ */
+export function resultWriteChecker(
+  admin: SupabaseClient,
+  access: ManageAccess
+): (location: ResultLocation) => Promise<boolean> {
+  const entities = new Map<string, Promise<{ mda_id: string; lga_id: string } | null>>();
+  const indicatorMdas = new Map<string, Promise<string | null>>();
+
+  const entityOf = (id: string) => {
+    let hit = entities.get(id);
+    if (!hit) {
+      hit = Promise.resolve(admin.from("entities").select("mda_id, lga_id").eq("id", id).maybeSingle()).then(
+        ({ data }) => (data as { mda_id: string; lga_id: string } | null) ?? null
+      );
+      entities.set(id, hit);
+    }
+    return hit;
+  };
+  const responsibleMdaOf = (id: string) => {
+    let hit = indicatorMdas.get(id);
+    if (!hit) {
+      hit = Promise.resolve(admin.from("indicators").select("responsible_mda_id").eq("id", id).maybeSingle()).then(
+        ({ data }) => (data?.responsible_mda_id as string | null | undefined) ?? null
+      );
+      indicatorMdas.set(id, hit);
+    }
+    return hit;
+  };
+
+  return async ({ indicatorId, entityId, lgaId }) => {
+    if (access.role === "super_admin" || access.role === "data_analyst") return true;
+    if (access.role === "mda_admin") {
+      if (entityId) {
+        const entity = await entityOf(entityId);
+        return Boolean(entity && access.mdaIds.includes(entity.mda_id));
+      }
+      const mdaId = await responsibleMdaOf(indicatorId);
+      return Boolean(mdaId && access.mdaIds.includes(mdaId));
+    }
+    if (access.role === "lga_officer") {
+      if (lgaId) return access.lgaIds.includes(lgaId);
+      if (entityId) {
+        const entity = await entityOf(entityId);
+        return Boolean(entity && access.lgaIds.includes(entity.lga_id));
+      }
+      return false;
+    }
+    return false;
+  };
+}
+
+export const RESULT_ACCESS_DENIED = "Your account is not allowed to enter results for this location.";
+export const SUPER_ADMIN_ONLY = "Only a Super Admin can change this.";
