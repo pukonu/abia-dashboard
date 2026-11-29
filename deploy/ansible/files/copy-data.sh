@@ -21,11 +21,12 @@ domains indicators time_periods results result_evidence dashboards dashboard_wid
 sector_facts digest_subscriptions pwa_release_config manage_user_roles manage_user_mdas
 manage_user_lgas indicators_migration_18_backup results_migration_18_backup"
 
-# Everything except the migration history and the one settings row migration 11 seeds.
+# Everything except the migration history, the one settings row migration 11 seeds,
+# and the MCP connector's usage counters (the app writes those itself; they are not copied).
 held=$(TGT -c "select coalesce(sum((xpath('/row/c/text()',
           query_to_xml(format('select count(*) as c from public.%I', tablename), false, true, '')))[1]::text::int), 0)
         from pg_tables
-       where schemaname = 'public' and tablename not in ('_prisma_migrations', 'pwa_release_config')")
+       where schemaname = 'public' and tablename not in ('_prisma_migrations', 'pwa_release_config', 'mcp_usage_daily')")
 if [ "$held" != "0" ]; then
   echo "Refusing: the target already holds $held rows. Nothing was copied."
   exit 1
