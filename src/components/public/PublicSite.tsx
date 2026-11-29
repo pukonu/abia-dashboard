@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 /**
- * Frame of the public website: the home page, Developers and Support.
+ * Frame of the public website: the home page, Developers, Support, Terms and Privacy.
  *
  * Reference direction: an institutional "public ledger" — a dark zinc opening,
  * a sand footer, a light reading middle, hairline rules instead of card
@@ -11,10 +11,10 @@ import type { ReactNode } from "react";
  * dashboard's own tokens (Abia red, zinc, Fraunces, Geist, Geist Mono).
  *
  * The dashboard itself (sectors, LGAs, indicators …) keeps the app shell with
- * its sidebar; AppShell hands these three paths to this frame instead.
+ * its sidebar; AppShell hands these paths to this frame instead.
  */
 
-export type PublicPage = "home" | "developer" | "support";
+export type PublicPage = "home" | "developer" | "support" | "terms" | "privacy";
 
 const NAV: Array<{ href: string; label: string; page?: PublicPage }> = [
   { href: "/overview", label: "Dashboard" },
@@ -275,6 +275,22 @@ export default function PublicSite({
             Government of Abia State. Figures are entered by ministries, agencies and local government officers and
             are updated as they report. When you reuse a figure, cite “Abia State Dashboard” and the date you
             retrieved it.
+            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+              <Link
+                href="/terms"
+                aria-current={active === "terms" ? "page" : undefined}
+                className="font-medium text-zinc-800 underline-offset-4 hover:underline dark:text-zinc-200"
+              >
+                Terms of use
+              </Link>
+              <Link
+                href="/privacy"
+                aria-current={active === "privacy" ? "page" : undefined}
+                className="font-medium text-zinc-800 underline-offset-4 hover:underline dark:text-zinc-200"
+              >
+                Privacy
+              </Link>
+            </div>
           </div>
         </div>
       </footer>

@@ -28,7 +28,7 @@ const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
 ];
 
 /** Pages of the public website, framed by components/public/PublicSite. */
-const PUBLIC_SITE_PATHS = new Set(["/", "/developer", "/support"]);
+const PUBLIC_SITE_PATHS = new Set(["/", "/developer", "/support", "/terms", "/privacy"]);
 
 function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -44,7 +44,7 @@ export default function AppShell({
 }) {
   const pathname = usePathname();
 
-  // Sign-in and the public website (home, Developers, Support) bring their own
+  // Sign-in and the public website (home, Developers, Support, Terms, Privacy) bring their own
   // frame: no sidebar, top bar or assistant.
   if (pathname === "/login" || PUBLIC_SITE_PATHS.has(pathname)) {
     return <TopBarProvider>{children}</TopBarProvider>;

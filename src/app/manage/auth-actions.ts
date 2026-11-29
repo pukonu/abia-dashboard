@@ -1,14 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireSuperAdmin } from "@/lib/manage-access";
-import { createServerSupabase } from "@/lib/supabase-auth";
+import {
+  beginSsoFlow,
+  encodeSsoFlow,
+  getMicrosoftSsoConfig,
+  MICROSOFT_PROVIDER,
+  SSO_CALLBACK_PATH,
+  SSO_FLOW_COOKIE,
+  SSO_FLOW_MAX_AGE_SECONDS,
+} from "@/lib/microsoft-sso";
+import { safeManagePath } from "@/lib/safe-next";
+import { createServerSupabase, isAuthConfigured } from "@/lib/supabase-auth";
 import { getAdminClient } from "@/lib/supabase-admin";
-
-function safeManagePath(value: string | null | undefined): string {
-  return value && value.startsWith("/manage") ? value : "/manage";
-}
 
 function asString(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
@@ -34,6 +41,88 @@ export async function signInManageUser(formData: FormData) {
   }
 
   redirect(next);
+}
+
+/**
+ * Asks Supabase Auth whether its Microsoft (Azure) provider is switched on.
+ * Returns null when the auth service cannot be reached.
+ */
+async function isMicrosoftProviderEnabled(): Promise<boolean | null> {
+  try {
+    const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/settings`, {
+      headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return null;
+    const settings = (await response.json()) as { external?: Record<string, unknown> };
+    return settings.external?.[MICROSOFT_PROVIDER] === true;
+  } catch {
+    return null;
+  }
+}
+
+/** Origin of the site as the browser sees it, for the address Microsoft sends people back to. */
+async function siteOrigin(): Promise<string | null> {
+  const requestHeaders = await headers();
+  const candidates = [
+    requestHeaders.get("origin"),
+    (() => {
+      const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
+      if (!host) return null;
+      const proto = requestHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+      return `${proto.split(",")[0].trim()}://${host.split(",")[0].trim()}`;
+    })(),
+    process.env.NEXT_PUBLIC_APP_URL,
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const url = new URL(candidate);
+      if (url.protocol === "http:" || url.protocol === "https:") return url.origin;
+    } catch {
+      // Not a URL; try the next source.
+    }
+  }
+  return null;
+}
+
+/**
+ * Starts "Sign in with Microsoft": sends the browser to the organisation's
+ * Microsoft sign-in page (authorization-code flow with PKCE). Microsoft returns
+ * to `/auth/callback` on this site, which finishes the sign-in.
+ */
+export async function signInWithMicrosoft(formData: FormData) {
+  const next = safeManagePath(asString(formData.get("next")));
+  const backWith = (message: string) => `/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(message)}`;
+
+  const config = getMicrosoftSsoConfig();
+  if (!isAuthConfigured() || !config) {
+    redirect(backWith("Microsoft sign-in is not set up for this site yet. Use your email and password."));
+  }
+  // Checked first so nobody is sent to Microsoft only to be refused on the way back.
+  const enabled = await isMicrosoftProviderEnabled();
+  if (enabled === null) {
+    redirect(backWith("The sign-in service could not be reached. Try again shortly, or use your email and password."));
+  }
+  if (!enabled) {
+    redirect(backWith("Microsoft sign-in is not switched on yet. Use your email and password, or ask the administrator to enable it."));
+  }
+  const origin = await siteOrigin();
+  if (!origin) {
+    redirect(backWith("Could not work out this site's address to start Microsoft sign-in."));
+  }
+
+  const { flow, authorizeUrl } = beginSsoFlow(config, origin, next);
+  const cookieStore = await cookies();
+  cookieStore.set(SSO_FLOW_COOKIE, encodeSsoFlow(flow), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production" && !origin.startsWith("http://localhost"),
+    path: SSO_CALLBACK_PATH,
+    maxAge: SSO_FLOW_MAX_AGE_SECONDS,
+  });
+  redirect(authorizeUrl);
 }
 
 export async function signOutManageUser() {
