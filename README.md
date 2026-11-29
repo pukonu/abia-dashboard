@@ -72,6 +72,8 @@ scores for:
 - `/manage/results` - single-result entry and CSV upload
 - `/manage/[dataset]` - dataset configuration pages for sectors, LGAs, MDAs,
   entities, thematic areas, domains, indicators and time periods
+- `/login` - sign-in page (email and password, or Sign in with Microsoft)
+- `/auth/callback` - where Microsoft sign-in returns to; not opened directly
 
 ### API routes
 
@@ -192,6 +194,8 @@ project:
 | `DATABASE_URL` | Pooled Postgres connection for Prisma-compatible runtime access |
 | `DIRECT_URL` | Direct Postgres connection for Prisma migrations |
 | `NEXT_PUBLIC_EVIDENCE_BUCKET` | Supabase Storage bucket for evidence images |
+| `MICROSOFT_SSO_TENANT_ID` | Microsoft tenant allowed to use Sign in with Microsoft; unset hides the button |
+| `MICROSOFT_SSO_ALLOWED_DOMAINS` | Optional comma-separated email domains allowed through Microsoft sign-in |
 
 Notes:
 
@@ -214,6 +218,138 @@ Notes:
 
 The Prisma schema of record lives at `prisma/schema.prisma`. A plain-SQL
 reference copy is kept at `supabase/schema.sql`.
+
+## Signing in
+
+`/login` is the sign-in page for the Manage console. Sign-in is Supabase Auth
+with a server-side session cookie, and there are two ways in:
+
+- **Email and password.** Accounts are created by a Super Admin under
+  Manage → Users. This always works and is the fallback if Microsoft sign-in
+  is unavailable.
+- **Sign in with Microsoft** (Office 365 / Microsoft Entra ID work accounts).
+  The button appears once `MICROSOFT_SSO_TENANT_ID` is set.
+
+What an account may do is decided by its role in `manage_user_roles`, not by
+how it signed in. **A person who signs in with Microsoft for the first time
+gets no role**: they are a view-only Guest, the same as any account without a
+role, until a Super Admin opens Manage → Users, finds them (the row reads
+"Signs in with Microsoft") and saves a role. No role is ever granted
+automatically.
+
+If a Super Admin has already created a password account for someone, and that
+person later signs in with Microsoft using the same email address, Supabase
+links the two: it is one account with one role.
+
+### Who may sign in with Microsoft
+
+Only accounts of one Microsoft tenant, checked three times:
+
+1. Microsoft: the Entra app registration is single-tenant.
+2. Supabase: the Azure provider is given the tenant URL, so it rejects ID
+   tokens issued by any other tenant.
+3. This app: `/auth/callback` compares the issuer of the verified Microsoft
+   identity with `MICROSOFT_SSO_TENANT_ID` and, if
+   `MICROSOFT_SSO_ALLOWED_DOMAINS` is set, the email domain with that list. An
+   account that fails is signed out again and told why.
+
+A rejected account still leaves a row in Supabase Auth (Supabase creates the
+user before this app sees it). It has no role and no session; delete it from
+Manage → Users if you want it gone.
+
+### Setting up Microsoft sign-in
+
+These steps need an administrator of the government's Microsoft 365 and an
+owner of the Supabase project. Nothing here can be done from the code.
+
+**1. Register the app in Microsoft Entra** (entra.microsoft.com → Identity →
+Applications → App registrations → New registration)
+
+- Name: `Abia State Dashboard`.
+- Supported account types: **Accounts in this organizational directory only
+  (single tenant)**.
+- Redirect URI: platform **Web**, value
+  `https://<supabase-project-ref>.supabase.co/auth/v1/callback`
+  (the Supabase project's own address, not the dashboard's).
+- After it is created, copy from the Overview page the **Application
+  (client) ID** and the **Directory (tenant) ID**.
+- Certificates & secrets → New client secret. Copy the secret's **Value**
+  (not the Secret ID) straight away; it is shown once. Note the expiry date:
+  Microsoft sign-in stops working when the secret expires, until a new one is
+  entered in Supabase.
+- API permissions: the Microsoft Graph delegated permissions `openid`,
+  `email` and `profile` are all that is needed (add them under Add a
+  permission → Microsoft Graph → Delegated → OpenId permissions). If the
+  tenant requires it, click **Grant admin consent**.
+- Recommended by Supabase: Manifest → set `optionalClaims` so the ID token
+  carries `xms_edov` and `email`, which lets Supabase tell whether Microsoft
+  has verified the email address:
+
+  ```json
+  "optionalClaims": {
+    "idToken": [
+      { "name": "xms_edov", "source": null, "essential": false, "additionalProperties": [] },
+      { "name": "email", "source": null, "essential": false, "additionalProperties": [] }
+    ],
+    "accessToken": [
+      { "name": "xms_edov", "source": null, "essential": false, "additionalProperties": [] }
+    ],
+    "saml2Token": []
+  }
+  ```
+
+**2. Switch on the provider in Supabase** (Dashboard → Authentication →
+Sign In / Providers → Azure)
+
+- Enable it.
+- Application (client) ID: the client ID from step 1.
+- Secret Value: the client secret's Value from step 1.
+- Azure Tenant URL: `https://login.microsoftonline.com/<tenant-id>`. Do not
+  leave it empty: the default is `common`, which accepts any Microsoft
+  account.
+
+**3. Allow the dashboard's return address in Supabase** (Dashboard →
+Authentication → URL Configuration)
+
+- Site URL: `https://dashboard.abiaworkspace.com`
+- Redirect URLs, add both:
+  - `https://dashboard.abiaworkspace.com/auth/callback`
+  - `http://localhost:7401/auth/callback` (local development; Microsoft and
+    Supabase need `localhost`, not `127.0.0.1`)
+
+**4. Tell the app which tenant to accept**
+
+Set these where the app runs (AWS Amplify → Hosting → Environment variables
+for production, `.env` locally), then redeploy. `amplify.yml` copies them into
+the server runtime.
+
+| Variable | Value |
+| --- | --- |
+| `MICROSOFT_SSO_TENANT_ID` | The Directory (tenant) ID from step 1. Required; without it the button is hidden. |
+| `MICROSOFT_SSO_ALLOWED_DOMAINS` | Optional. Comma-separated email domains allowed in, e.g. `abiastate.gov.ng`. Empty means any address in the tenant. |
+
+**5. Check it**
+
+Open `/login`, choose Sign in with Microsoft and sign in with a work account.
+The first time you should land back on `/login` with "You are signed in" and a
+note that no role has been assigned. Sign in with the password Super Admin
+account, give the new account a role under Manage → Users, then sign in with
+Microsoft again: it should open `/manage`.
+
+Messages you may see on `/login`:
+
+| Message | Meaning |
+| --- | --- |
+| "Microsoft sign-in is not switched on yet" | The Azure provider is disabled in Supabase (step 2). |
+| "The sign-in service could not be reached" | Supabase Auth did not answer, for example while the project is paused or restricted. |
+| "Microsoft sign-in was cancelled…" | The person closed the Microsoft prompt, or the tenant refused consent. |
+| "That Microsoft account is not part of the Abia State Government organisation" | The account belongs to another tenant than `MICROSOFT_SSO_TENANT_ID`. |
+| "Accounts at … are not allowed to sign in here" | The email domain is not in `MICROSOFT_SSO_ALLOWED_DOMAINS`. |
+| "…could not be completed. The link may have expired…" | The one-time code was reused, expired, or opened in a different browser. Start again. |
+
+Signing out of the dashboard does not sign the person out of Microsoft. The
+Microsoft account picker is shown on every sign-in so that people sharing a
+computer can choose their own account.
 
 ## Data entry and admin workflows
 
@@ -298,7 +434,6 @@ src/lib/              Data loading, scoring, reports and helpers
 
 ## Current limitations
 
-- `/manage` is not authenticated yet
 - live-mode writes rely on the presence of `SUPABASE_SERVICE_ROLE_KEY`
 - dataset management currently supports create and delete flows, but not full
   edit/update flows for every config record
@@ -306,15 +441,8 @@ src/lib/              Data loading, scoring, reports and helpers
 - PDF exports currently exist for state, sector and LGA views only
 - there are no automated tests in the repository yet
 
-## Security warning
+## Access control
 
-This project should not be exposed publicly in its current admin state.
-
-Before deploying management features to the internet, add proper authentication
-and authorization, for example:
-
-- Supabase Auth
-- Next.js middleware or route protection
-- role-based access checks for management actions
-
-Until then, treat `/manage` as trusted-environment functionality only.
+`/manage` requires a signed-in account (see [Signing in](#signing-in)) and
+every Manage page and server action checks the account's role in
+`manage_user_roles`. Accounts without a role are view-only Guests.
