@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { isDatabaseConfigured, isMissingRelationError, query } from "./db";
 import { normalizeCollectionFields } from "./indicator-collection";
 import { normalizeIndicatorValueType, resolveIndicatorScoreOptions } from "./indicator-input";
 import { DATA_UNAVAILABLE_MESSAGE } from "./types";
@@ -15,25 +15,19 @@ import type {
   SectorFact,
 } from "./types";
 
-/** Fetch every row of a table, paging past Supabase's 1,000-row response cap. */
-async function fetchAll<T>(
-  supabase: SupabaseClient,
-  table: string,
-  orderBy: string
-): Promise<{ data: T[] | null; error: { message: string } | null }> {
-  const pageSize = 1000;
-  const rows: T[] = [];
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await supabase
-      .from(table)
-      .select("*")
-      .order(orderBy)
-      .range(from, from + pageSize - 1);
-    if (error) return { data: null, error };
-    rows.push(...((data ?? []) as T[]));
-    if (!data || data.length < pageSize) break;
+/** Every row of a table, in a stable order. Table and column names are fixed in this file. */
+function rows<T>(table: string, orderBy: string): Promise<T[]> {
+  return query(`select * from "${table}" order by ${orderBy}`) as Promise<T[]>;
+}
+
+/** Rows of a table added by a later migration: empty when it does not exist yet. */
+async function optionalRows<T>(table: string, orderBy: string): Promise<T[]> {
+  try {
+    return await rows<T>(table, orderBy);
+  } catch (err) {
+    if (isMissingRelationError(err)) return [];
+    throw err;
   }
-  return { data: rows, error: null };
 }
 
 /**
@@ -70,38 +64,18 @@ export class DataUnavailableError extends Error {
   }
 }
 
-function isMissingTableError(message: string): boolean {
-  return (
-    message.includes("schema cache") ||
-    message.includes("Could not find the table") ||
-    message.includes("does not exist")
-  );
-}
-
-/**
- * Loads custom dashboards and their widgets, tolerating databases that
- * have not run the dashboards migration yet (returns empty lists).
- */
-async function loadCustomDashboards(
-  supabase: SupabaseClient
-): Promise<{ dashboards: CustomDashboard[]; dashboardWidgets: DashboardWidget[] }> {
+/** Custom dashboards and their widgets. */
+async function loadCustomDashboards(): Promise<{ dashboards: CustomDashboard[]; dashboardWidgets: DashboardWidget[] }> {
   const [dashboards, widgets] = await Promise.all([
-    supabase.from("dashboards").select("*").order("sort_order"),
-    supabase.from("dashboard_widgets").select("*").order("position"),
+    optionalRows<CustomDashboard>("dashboards", "sort_order, id"),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    optionalRows<any>("dashboard_widgets", "position, id"),
   ]);
-  const missing =
-    (dashboards.error && isMissingTableError(dashboards.error.message)) ||
-    (widgets.error && isMissingTableError(widgets.error.message));
-  if (missing) return { dashboards: [], dashboardWidgets: [] };
-  if (dashboards.error) throw new Error(`Supabase query failed for dashboards: ${dashboards.error.message}`);
-  if (widgets.error) throw new Error(`Supabase query failed for dashboard_widgets: ${widgets.error.message}`);
   return {
-    dashboards: dashboards.data ?? [],
-    dashboardWidgets: (widgets.data ?? []).map((w) => ({
+    dashboards,
+    dashboardWidgets: widgets.map((w) => ({
       ...w,
-      indicator_ids: Array.isArray(w.indicator_ids)
-        ? w.indicator_ids.map(String)
-        : [],
+      indicator_ids: Array.isArray(w.indicator_ids) ? w.indicator_ids.map(String) : [],
       span: w.span === 2 ? 2 : 1,
       // Missing column (pre-migration) or null → simple view
       show_change: w.show_change === true,
@@ -109,13 +83,10 @@ async function loadCustomDashboards(
   };
 }
 
-async function loadSectorFacts(supabase: SupabaseClient): Promise<SectorFact[]> {
-  const facts = await supabase.from("sector_facts").select("*").order("sort_order");
-  if (facts.error) {
-    if (isMissingTableError(facts.error.message)) return [];
-    throw new Error(`Supabase query failed for sector_facts: ${facts.error.message}`);
-  }
-  return (facts.data ?? []).map((fact) => ({
+async function loadSectorFacts(): Promise<SectorFact[]> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const facts = await optionalRows<any>("sector_facts", "sort_order, id");
+  return facts.map((fact) => ({
     ...fact,
     value: String(fact.value ?? ""),
     caption: fact.caption ?? null,
@@ -125,26 +96,20 @@ async function loadSectorFacts(supabase: SupabaseClient): Promise<SectorFact[]> 
 }
 
 /** Facility types and properties (migration 21); empty until it is applied. */
-async function loadFacilityDefinitions(
-  supabase: SupabaseClient
-): Promise<{ facilityTypes: FacilityType[]; facilityProperties: FacilityProperty[] }> {
-  const [types, props] = await Promise.all([
-    supabase.from("facility_types").select("*").order("sort_order"),
-    supabase.from("facility_properties").select("*").order("sort_order"),
+async function loadFacilityDefinitions(): Promise<{ facilityTypes: FacilityType[]; facilityProperties: FacilityProperty[] }> {
+  const [facilityTypes, facilityProperties] = await Promise.all([
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    optionalRows<any>("facility_types", "sort_order, id"),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    optionalRows<any>("facility_properties", "sort_order, id"),
   ]);
-  for (const res of [types, props]) {
-    if (res.error) {
-      if (isMissingTableError(res.error.message)) return { facilityTypes: [], facilityProperties: [] };
-      throw new Error(`Supabase query failed for facility definitions: ${res.error.message}`);
-    }
-  }
   return {
-    facilityTypes: (types.data ?? []).map((t) => ({
+    facilityTypes: facilityTypes.map((t) => ({
       ...t,
       description: t.description ?? null,
       sort_order: Number(t.sort_order ?? 0),
     })),
-    facilityProperties: (props.data ?? []).map((p) => ({
+    facilityProperties: facilityProperties.map((p) => ({
       ...p,
       facility_type_id: p.facility_type_id ?? null,
       options: Array.isArray(p.options) ? p.options.map(String) : [],
@@ -167,64 +132,60 @@ async function loadFacilityDefinitions(
  * and every list is empty, so callers can say so instead of showing figures.
  */
 async function readDashboardData(): Promise<DashboardData> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) {
-    console.error("Dashboard data unavailable: the database credentials are not configured.");
+  if (!isDatabaseConfigured()) {
+    console.error("Dashboard data unavailable: the database connection is not configured.");
     return unavailableSnapshot();
   }
+  // Evidence photos are still served from the storage bucket they were uploaded to.
+  const storageUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const bucket = process.env.NEXT_PUBLIC_EVIDENCE_BUCKET || "evidence";
 
   try {
-    const supabase = createClient(url, key);
+    /* eslint-disable @typescript-eslint/no-explicit-any */
     const [
-      sectors, lgas, mdas, entities, thematicAreas,
-      domains, indicators, timePeriods, results, evidence,
+      sectors, lgas, mdas, entities, thematicAreas, domains, indicators, timePeriods, results, evidence,
+      customDashboards, sectorFacts, facilityDefinitions,
     ] = await Promise.all([
-      supabase.from("sectors").select("*").order("sort_order"),
-      supabase.from("lgas").select("*").order("name"),
-      supabase.from("mdas").select("*").order("name"),
-      supabase.from("entities").select("*").order("name"),
-      supabase.from("thematic_areas").select("*").order("name"),
-      supabase.from("domains").select("*").order("name"),
-      fetchAll<Indicator>(supabase, "indicators", "name"),
-      supabase.from("time_periods").select("*").order("start_date"),
-      fetchAll<Result>(supabase, "results", "id"),
-      supabase.from("result_evidence").select("*"),
+      rows<any>("sectors", "sort_order, name"),
+      rows<any>("lgas", "name"),
+      rows<any>("mdas", "name"),
+      rows<any>("entities", "name"),
+      rows<any>("thematic_areas", "name"),
+      rows<any>("domains", "name"),
+      rows<Indicator>("indicators", "name, id"),
+      rows<any>("time_periods", "start_date, id"),
+      rows<Result>("results", "id"),
+      rows<any>("result_evidence", "uploaded_at, id"),
+      loadCustomDashboards(),
+      loadSectorFacts(),
+      loadFacilityDefinitions(),
     ]);
-    const customDashboards = await loadCustomDashboards(supabase);
-    const sectorFacts = await loadSectorFacts(supabase);
-    const facilityDefinitions = await loadFacilityDefinitions(supabase);
+    /* eslint-enable @typescript-eslint/no-explicit-any */
 
-    const tables = { sectors, lgas, mdas, entities, thematicAreas, domains, indicators, timePeriods, results, evidence };
-    for (const [name, res] of Object.entries(tables)) {
-      if (res.error) throw new Error(`Supabase query failed for ${name}: ${res.error.message}`);
-    }
-
-    const evidenceRows: ResultEvidence[] = (evidence.data ?? []).map((e) => ({
+    const evidenceRows: ResultEvidence[] = evidence.map((e) => ({
       id: e.id,
       result_id: e.result_id,
       storage_path: e.storage_path,
       caption: e.caption ?? null,
-      url: `${url}/storage/v1/object/public/${bucket}/${e.storage_path}`,
+      url: `${storageUrl}/storage/v1/object/public/${bucket}/${e.storage_path}`,
     }));
 
     return {
-      sectors: sectors.data ?? [],
-      lgas: lgas.data ?? [],
-      mdas: mdas.data ?? [],
-      entities: entities.data ?? [],
-      thematicAreas: (thematicAreas.data ?? []).map((t) => ({
+      sectors,
+      lgas,
+      mdas,
+      entities,
+      thematicAreas: thematicAreas.map((t) => ({
         ...t,
         weight: Number(t.weight ?? 1),
         is_sector_dashboard: Boolean(t.is_sector_dashboard),
       })),
-      domains: (domains.data ?? []).map((d) => ({
+      domains: domains.map((d) => ({
         ...d,
         weight: Number(d.weight ?? 1),
         is_published: d.is_published !== false,
       })),
-      indicators: (indicators.data ?? []).map((i) => ({
+      indicators: indicators.map((i) => ({
         ...i,
         indicator_scope: i.indicator_scope ?? "state",
         state_indicator_id: i.state_indicator_id ?? null,
@@ -237,8 +198,8 @@ async function readDashboardData(): Promise<DashboardData> {
         featured_rank: i.featured_rank == null ? null : Number(i.featured_rank),
         ...normalizeCollectionFields(i as unknown as Record<string, unknown>),
       })),
-      timePeriods: timePeriods.data ?? [],
-      results: (results.data ?? []).map((r) => ({
+      timePeriods,
+      results: results.map((r) => ({
         ...r,
         lga_id: r.lga_id ?? null,
         abia_value: Number(r.abia_value),

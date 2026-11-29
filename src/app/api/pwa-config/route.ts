@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { formatViteBuildStamp } from "@/lib/pwa-build-id";
-import { getAdminClient } from "@/lib/supabase-admin";
+import { isDatabaseConfigured, isMissingRelationError, queryOne } from "@/lib/db";
 
 /**
  * Public PWA release config — comparable build stamps and force-update flags.
  * The PWA polls this on launch (and periodically) to decide soft update vs
- * blocking reload / reinstall. Service-role read; no public RLS.
+ * blocking reload / reinstall. Read straight from the database.
  */
 
 export const dynamic = "force-dynamic";
@@ -55,36 +55,18 @@ export async function OPTIONS() {
 }
 
 export async function GET() {
-  const admin = getAdminClient();
-  if (!admin) {
+  if (!isDatabaseConfigured()) {
     return NextResponse.json(EMPTY, {
       headers: { ...CORS_HEADERS, "Cache-Control": "no-store" },
     });
   }
 
   try {
-    const { data, error } = await admin
-      .from("pwa_release_config")
-      .select(
-        "min_client_build, latest_build, force_reload, force_reinstall, message, maintenance_active, maintenance_message, effective_at"
-      )
-      .eq("id", "default")
-      .maybeSingle();
-
-    if (error) {
-      // Table may not be migrated yet — fail open so the PWA still works.
-      const missing = /pwa_release_config|relation|does not exist/i.test(error.message);
-      if (missing) {
-        return NextResponse.json(EMPTY, {
-          headers: { ...CORS_HEADERS, "Cache-Control": "no-store" },
-        });
-      }
-      return NextResponse.json(
-        { error: error.message },
-        { status: 500, headers: CORS_HEADERS }
-      );
-    }
-
+    const data = await queryOne(
+      `select min_client_build, latest_build, force_reload, force_reinstall, message,
+              maintenance_active, maintenance_message, effective_at
+         from pwa_release_config where id = 'default'`
+    );
     const effectiveAt = data?.effective_at ?? null;
 
     return NextResponse.json(
@@ -101,6 +83,12 @@ export async function GET() {
       { headers: { ...CORS_HEADERS, "Cache-Control": "no-store" } }
     );
   } catch (err) {
+    // Table not migrated yet: fail open so the phone apps still work.
+    if (isMissingRelationError(err)) {
+      return NextResponse.json(EMPTY, {
+        headers: { ...CORS_HEADERS, "Cache-Control": "no-store" },
+      });
+    }
     const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: message }, { status: 500, headers: CORS_HEADERS });
   }
