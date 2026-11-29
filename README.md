@@ -73,7 +73,7 @@ scores for:
 - `/manage/[dataset]` - dataset configuration pages for sectors, LGAs, MDAs,
   entities, thematic areas, domains, indicators and time periods
 - `/login` - sign-in page (email and password, or Sign in with Microsoft)
-- `/auth/callback` - where Microsoft sign-in returns to; not opened directly
+- `/auth/callback` - where Microsoft sends people back after sign-in; not opened directly
 
 ### API routes
 
@@ -194,7 +194,9 @@ project:
 | `DATABASE_URL` | Pooled Postgres connection for Prisma-compatible runtime access |
 | `DIRECT_URL` | Direct Postgres connection for Prisma migrations |
 | `NEXT_PUBLIC_EVIDENCE_BUCKET` | Supabase Storage bucket for evidence images |
-| `MICROSOFT_SSO_TENANT_ID` | Microsoft tenant allowed to use Sign in with Microsoft; unset hides the button |
+| `MICROSOFT_SSO_TENANT_ID` | Microsoft tenant allowed to use Sign in with Microsoft |
+| `MICROSOFT_SSO_CLIENT_ID` | Client ID of the Entra app registration |
+| `MICROSOFT_SSO_CLIENT_SECRET` | Server-only client secret of the Entra app registration |
 | `MICROSOFT_SSO_ALLOWED_DOMAINS` | Optional comma-separated email domains allowed through Microsoft sign-in |
 
 Notes:
@@ -221,14 +223,15 @@ reference copy is kept at `supabase/schema.sql`.
 
 ## Signing in
 
-`/login` is the sign-in page for the Manage console. Sign-in is Supabase Auth
-with a server-side session cookie, and there are two ways in:
+`/login` is the sign-in page for the Manage console. Sessions are Supabase
+Auth sessions held in a server-side cookie, and there are two ways in:
 
 - **Email and password.** Accounts are created by a Super Admin under
   Manage → Users. This always works and is the fallback if Microsoft sign-in
   is unavailable.
 - **Sign in with Microsoft** (Office 365 / Microsoft Entra ID work accounts).
-  The button appears once `MICROSOFT_SSO_TENANT_ID` is set.
+  The button appears once the tenant ID, client ID and client secret are all
+  set (see below).
 
 What an account may do is decided by its role in `manage_user_roles`, not by
 how it signed in. **A person who signs in with Microsoft for the first time
@@ -241,94 +244,105 @@ If a Super Admin has already created a password account for someone, and that
 person later signs in with Microsoft using the same email address, Supabase
 links the two: it is one account with one role.
 
+### How Microsoft sign-in works
+
+The dashboard talks to Microsoft itself, so Microsoft sends people back to the
+dashboard's own address, never to a Supabase address:
+
+1. `/login` sends the browser to the tenant's Microsoft sign-in page
+   (authorization-code flow with PKCE, a state value and a nonce, kept for ten
+   minutes in an httpOnly cookie).
+2. Microsoft returns to `/auth/callback` on the dashboard with a one-time code.
+3. The server checks the state, then exchanges the code with Microsoft for an
+   ID token, using the client secret. The secret and the tokens stay on the
+   server and are never logged.
+4. The server checks the ID token: it must be for this app, issued by the
+   configured tenant, answer this browser's nonce, be unexpired and carry an
+   email address (in an allowed domain, if domains are configured).
+5. Only then is the ID token handed to Supabase (`signInWithIdToken`), which
+   verifies Microsoft's signature and creates the session.
+
+An account that fails step 3 or 4 never gets a session or a user record.
+
 ### Who may sign in with Microsoft
 
-Only accounts of one Microsoft tenant, checked three times:
+Only accounts of one Microsoft tenant:
 
-1. Microsoft: the Entra app registration is single-tenant.
-2. Supabase: the Azure provider is given the tenant URL, so it rejects ID
-   tokens issued by any other tenant.
-3. This app: `/auth/callback` compares the issuer of the verified Microsoft
-   identity with `MICROSOFT_SSO_TENANT_ID` and, if
-   `MICROSOFT_SSO_ALLOWED_DOMAINS` is set, the email domain with that list. An
-   account that fails is signed out again and told why.
-
-A rejected account still leaves a row in Supabase Auth (Supabase creates the
-user before this app sees it). It has no role and no session; delete it from
-Manage → Users if you want it gone.
+1. Microsoft: the Entra app registration is single-tenant and the dashboard
+   sends people to that tenant's sign-in page only.
+2. This app: `/auth/callback` requires the ID token's issuer and `tid` claim to
+   be `MICROSOFT_SSO_TENANT_ID`. This is the check that counts; Supabase on its
+   own accepts a Microsoft ID token from any tenant as long as it was issued
+   for the configured client ID.
+3. Optionally, `MICROSOFT_SSO_ALLOWED_DOMAINS` limits the email domain as
+   well. Microsoft does not treat the email address as a security boundary, so
+   this is a convenience on top of the tenant rule, not a replacement for it.
 
 ### Setting up Microsoft sign-in
 
-These steps need an administrator of the government's Microsoft 365 and an
-owner of the Supabase project. Nothing here can be done from the code.
+Steps 1 to 3 can only be done by the owner: they need an administrator of the
+government's Microsoft 365, an owner of the Supabase project and access to the
+AWS Amplify console, and they involve a secret that must not be shared.
 
-**1. Register the app in Microsoft Entra** (entra.microsoft.com → Identity →
-Applications → App registrations → New registration)
+**1. Register the app in Microsoft Entra** (owner; entra.microsoft.com →
+Identity → Applications → App registrations → New registration)
 
 - Name: `Abia State Dashboard`.
 - Supported account types: **Accounts in this organizational directory only
   (single tenant)**.
 - Redirect URI: platform **Web**, value
-  `https://<supabase-project-ref>.supabase.co/auth/v1/callback`
-  (the Supabase project's own address, not the dashboard's).
-- After it is created, copy from the Overview page the **Application
-  (client) ID** and the **Directory (tenant) ID**.
+  `https://dashboard.abiaworkspace.com/auth/callback`
+- After it is created, open Authentication and add a second Web redirect URI
+  for local development: `http://localhost:7401/auth/callback`. (Microsoft
+  allows `http` only for `localhost`.) Leave the implicit-grant boxes
+  ("Access tokens", "ID tokens") unticked.
+- From the Overview page copy the **Application (client) ID** and the
+  **Directory (tenant) ID**.
 - Certificates & secrets → New client secret. Copy the secret's **Value**
   (not the Secret ID) straight away; it is shown once. Note the expiry date:
   Microsoft sign-in stops working when the secret expires, until a new one is
-  entered in Supabase.
+  put into Amplify.
 - API permissions: the Microsoft Graph delegated permissions `openid`,
-  `email` and `profile` are all that is needed (add them under Add a
-  permission → Microsoft Graph → Delegated → OpenId permissions). If the
-  tenant requires it, click **Grant admin consent**.
-- Recommended by Supabase: Manifest → set `optionalClaims` so the ID token
-  carries `xms_edov` and `email`, which lets Supabase tell whether Microsoft
-  has verified the email address:
+  `email` and `profile` are all that is needed (Add a permission → Microsoft
+  Graph → Delegated permissions → OpenId permissions). If the tenant requires
+  it, click **Grant admin consent**.
+- Recommended: Token configuration → Add optional claim → ID → tick `email`.
+  Supabase needs an email address in the ID token. The `email` permission
+  normally provides it; staff whose Microsoft account has no mailbox address
+  will be told so on `/login`.
 
-  ```json
-  "optionalClaims": {
-    "idToken": [
-      { "name": "xms_edov", "source": null, "essential": false, "additionalProperties": [] },
-      { "name": "email", "source": null, "essential": false, "additionalProperties": [] }
-    ],
-    "accessToken": [
-      { "name": "xms_edov", "source": null, "essential": false, "additionalProperties": [] }
-    ],
-    "saml2Token": []
-  }
-  ```
+**2. Switch on the provider in Supabase** (owner; Dashboard → Authentication
+→ Sign In / Providers → Azure)
 
-**2. Switch on the provider in Supabase** (Dashboard → Authentication →
-Sign In / Providers → Azure)
+Supabase still has to know the app so it can verify the ID token:
 
-- Enable it.
-- Application (client) ID: the client ID from step 1.
-- Secret Value: the client secret's Value from step 1.
-- Azure Tenant URL: `https://login.microsoftonline.com/<tenant-id>`. Do not
-  leave it empty: the default is `common`, which accepts any Microsoft
-  account.
+- Enable the Azure provider.
+- Application (client) ID: the client ID from step 1. It must be exactly the
+  same value as `MICROSOFT_SSO_CLIENT_ID`, or Supabase refuses the token.
+- Secret Value: the dashboard form asks for one; enter the client secret's
+  Value. Supabase does not use it for this flow.
+- Azure Tenant URL: `https://login.microsoftonline.com/<tenant-id>`.
 
-**3. Allow the dashboard's return address in Supabase** (Dashboard →
-Authentication → URL Configuration)
+Nothing needs adding to Supabase's redirect allow-list, and the Supabase
+address (`https://<project-ref>.supabase.co/auth/v1/callback`) must **not** be
+registered in Entra.
 
-- Site URL: `https://dashboard.abiaworkspace.com`
-- Redirect URLs, add both:
-  - `https://dashboard.abiaworkspace.com/auth/callback`
-  - `http://localhost:7401/auth/callback` (local development; Microsoft and
-    Supabase need `localhost`, not `127.0.0.1`)
-
-**4. Tell the app which tenant to accept**
-
-Set these where the app runs (AWS Amplify → Hosting → Environment variables
-for production, `.env` locally), then redeploy. `amplify.yml` copies them into
-the server runtime.
+**3. Give the app its settings** (owner; AWS Amplify → Hosting → Environment
+variables for production, `.env` locally), then redeploy. `amplify.yml` copies
+them into the server runtime. All are server-only; none is sent to the
+browser.
 
 | Variable | Value |
 | --- | --- |
-| `MICROSOFT_SSO_TENANT_ID` | The Directory (tenant) ID from step 1. Required; without it the button is hidden. |
+| `MICROSOFT_SSO_TENANT_ID` | Directory (tenant) ID from step 1. Required. |
+| `MICROSOFT_SSO_CLIENT_ID` | Application (client) ID from step 1. Required. |
+| `MICROSOFT_SSO_CLIENT_SECRET` | The client secret's Value from step 1. Required. Treat it like a password. |
 | `MICROSOFT_SSO_ALLOWED_DOMAINS` | Optional. Comma-separated email domains allowed in, e.g. `abiastate.gov.ng`. Empty means any address in the tenant. |
 
-**5. Check it**
+If any required value is missing or malformed the Microsoft button is not
+shown and password sign-in carries on as before.
+
+**4. Check it**
 
 Open `/login`, choose Sign in with Microsoft and sign in with a work account.
 The first time you should land back on `/login` with "You are signed in" and a
@@ -345,7 +359,15 @@ Messages you may see on `/login`:
 | "Microsoft sign-in was cancelled…" | The person closed the Microsoft prompt, or the tenant refused consent. |
 | "That Microsoft account is not part of the Abia State Government organisation" | The account belongs to another tenant than `MICROSOFT_SSO_TENANT_ID`. |
 | "Accounts at … are not allowed to sign in here" | The email domain is not in `MICROSOFT_SSO_ALLOWED_DOMAINS`. |
-| "…could not be completed. The link may have expired…" | The one-time code was reused, expired, or opened in a different browser. Start again. |
+| "Your Microsoft account has no email address on it…" | The ID token carried no `email` claim (step 1, optional claim; or the account has no mailbox). |
+| "…does not belong to this browser session" | The state or nonce did not match: the link was opened in another browser, or replayed. Start again. |
+| "…did not complete, or took longer than ten minutes" | The attempt's cookie expired or was missing. Start again. |
+| "Microsoft did not accept this site's sign-in credentials…" | `MICROSOFT_SSO_CLIENT_SECRET` is wrong or has expired (step 1, new secret; step 3). |
+| "…not fully set up (the client ID in Supabase does not match)" | The client ID in Supabase differs from `MICROSOFT_SSO_CLIENT_ID` (step 2). |
+
+If Microsoft itself shows an error page saying the redirect URI does not match
+(AADSTS50011), the address the dashboard is being opened at is not one of the
+two redirect URIs registered in step 1.
 
 Signing out of the dashboard does not sign the person out of Microsoft. The
 Microsoft account picker is shown on every sign-in so that people sharing a
