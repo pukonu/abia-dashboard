@@ -1,12 +1,58 @@
 /**
- * Transactional email via SendGrid (weekly digest + attachments).
+ * Transactional email via Amazon SES (weekly digest + attachments).
+ *
+ * Uses the SES API v2 `SendEmail` operation with "simple" content, which takes
+ * the PDF attachment directly (no hand-built MIME message).
+ *
+ * Credentials, in order:
+ *   1. SES_ACCESS_KEY_ID + SES_SECRET_ACCESS_KEY: for AWS Amplify, which does
+ *      not allow custom environment variables whose names start with "AWS".
+ *   2. AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY: read by the AWS SDK's default
+ *      credential chain (the EC2 host's .env.production, or local .env).
+ *
+ * Region: SES_REGION, then AWS_SES_REGION, then AWS_REGION / AWS_DEFAULT_REGION,
+ * then eu-west-1.
  */
-import sgMail from "@sendgrid/mail";
+import { SESv2Client, SendEmailCommand, type SendEmailCommandInput } from "@aws-sdk/client-sesv2";
 
-const DEFAULT_FROM = "Abia State Dashboard <noreply@abiaworkspace.com>";
+const DEFAULT_FROM = "Abia State Executive Dashboard <noreply@abiaworkspace.com>";
+const DEFAULT_SES_REGION = "eu-west-1";
+
+export const EMAIL_NOT_CONFIGURED =
+  "Amazon SES credentials are not configured (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, or SES_ACCESS_KEY_ID / SES_SECRET_ACCESS_KEY on Amplify).";
+
+function env(name: string): string | undefined {
+  return process.env[name]?.trim() || undefined;
+}
+
+type SesCredentials =
+  | { kind: "explicit"; accessKeyId: string; secretAccessKey: string }
+  | { kind: "default-chain" };
+
+function sesCredentials(): SesCredentials | null {
+  const accessKeyId = env("SES_ACCESS_KEY_ID");
+  const secretAccessKey = env("SES_SECRET_ACCESS_KEY");
+  if (accessKeyId && secretAccessKey) {
+    return { kind: "explicit", accessKeyId, secretAccessKey };
+  }
+  if (env("AWS_ACCESS_KEY_ID") && env("AWS_SECRET_ACCESS_KEY")) {
+    return { kind: "default-chain" };
+  }
+  return null;
+}
+
+export function sesRegion(): string {
+  return (
+    env("SES_REGION") ??
+    env("AWS_SES_REGION") ??
+    env("AWS_REGION") ??
+    env("AWS_DEFAULT_REGION") ??
+    DEFAULT_SES_REGION
+  );
+}
 
 export function isEmailConfigured(): boolean {
-  return Boolean(process.env.SENDGRID_API_KEY);
+  return sesCredentials() !== null;
 }
 
 export function digestFromEmail(): string {
@@ -24,50 +70,89 @@ export function appBaseUrl(): string {
   return "http://localhost:7401";
 }
 
-function parseFrom(from: string): { email: string; name?: string } {
-  const match = from.match(/^\s*(.+?)\s*<([^>]+)>\s*$/);
-  if (match) {
-    return { name: match[1].trim(), email: match[2].trim() };
-  }
-  return { email: from.trim() };
-}
-
-export async function sendEmail(opts: {
+export type EmailMessage = {
   to: string;
   subject: string;
   html: string;
   text: string;
   attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
-  const apiKey = process.env.SENDGRID_API_KEY;
-  if (!apiKey) {
-    return { ok: false, error: "SENDGRID_API_KEY is not configured." };
+  /**
+   * https URL that unsubscribes this recipient on both GET and POST. Sets the
+   * List-Unsubscribe and List-Unsubscribe-Post (RFC 8058 one-click) headers.
+   */
+  unsubscribeUrl?: string;
+};
+
+/** Build the SES v2 SendEmail request. Pure: no network, no credentials. */
+export function buildSendEmailInput(opts: EmailMessage): SendEmailCommandInput {
+  return {
+    FromEmailAddress: digestFromEmail(),
+    Destination: { ToAddresses: [opts.to] },
+    Content: {
+      Simple: {
+        Subject: { Data: opts.subject, Charset: "UTF-8" },
+        Body: {
+          Text: { Data: opts.text, Charset: "UTF-8" },
+          Html: { Data: opts.html, Charset: "UTF-8" },
+        },
+        ...(opts.unsubscribeUrl
+          ? {
+              Headers: [
+                { Name: "List-Unsubscribe", Value: `<${opts.unsubscribeUrl}>` },
+                { Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click" },
+              ],
+            }
+          : {}),
+        ...(opts.attachments?.length
+          ? {
+              Attachments: opts.attachments.map((a) => ({
+                FileName: a.filename,
+                // The SDK base64-encodes the bytes on the wire.
+                RawContent: new Uint8Array(a.content),
+                ContentType: a.contentType ?? "application/pdf",
+                ContentDisposition: "ATTACHMENT" as const,
+                ContentTransferEncoding: "BASE64" as const,
+              })),
+            }
+          : {}),
+      },
+    },
+  };
+}
+
+let cached: { key: string; client: SESv2Client } | null = null;
+
+function sesClient(creds: SesCredentials): SESv2Client {
+  const region = sesRegion();
+  const key = creds.kind === "explicit" ? `${region}:${creds.accessKeyId}` : `${region}:default`;
+  if (cached?.key !== key) {
+    cached = {
+      key,
+      client: new SESv2Client({
+        region,
+        ...(creds.kind === "explicit"
+          ? { credentials: { accessKeyId: creds.accessKeyId, secretAccessKey: creds.secretAccessKey } }
+          : {}),
+      }),
+    };
+  }
+  return cached.client;
+}
+
+export async function sendEmail(opts: EmailMessage): Promise<{ ok: true } | { ok: false; error: string }> {
+  const creds = sesCredentials();
+  if (!creds) {
+    return { ok: false, error: EMAIL_NOT_CONFIGURED };
   }
 
-  sgMail.setApiKey(apiKey);
-
   try {
-    await sgMail.send({
-      to: opts.to,
-      from: parseFrom(digestFromEmail()),
-      subject: opts.subject,
-      text: opts.text,
-      html: opts.html,
-      attachments: opts.attachments?.map((a) => ({
-        filename: a.filename,
-        type: a.contentType ?? "application/pdf",
-        content: a.content.toString("base64"),
-        disposition: "attachment",
-      })),
-    });
+    await sesClient(creds).send(new SendEmailCommand(buildSendEmailInput(opts)));
     return { ok: true };
   } catch (err) {
-    const message =
-      err && typeof err === "object" && "response" in err
-        ? JSON.stringify((err as { response?: { body?: unknown } }).response?.body ?? err)
-        : err instanceof Error
-          ? err.message
-          : "SendGrid send failed";
-    return { ok: false, error: typeof message === "string" ? message : String(message) };
+    if (err instanceof Error) {
+      const name = err.name && err.name !== "Error" ? `${err.name}: ` : "";
+      return { ok: false, error: `${name}${err.message || "Amazon SES send failed"}` };
+    }
+    return { ok: false, error: "Amazon SES send failed" };
   }
 }

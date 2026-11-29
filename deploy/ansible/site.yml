@@ -58,7 +58,7 @@
         fail_msg: >-
           Missing {{ local_files.results | rejectattr('stat.exists') | map(attribute='item') | join(', ') }}.
           For the app env, copy webapp/.env.example there and fill in the production values
-          (Supabase URL and keys, SendGrid, Gemini, CRON_SECRET, …). For the PWA, set DEPLOY_PWA_DIR.
+          (Supabase URL and keys, Amazon SES, Gemini, CRON_SECRET, …). For the PWA, set DEPLOY_PWA_DIR.
 
   tasks:
     - name: Build, ship and switch

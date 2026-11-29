@@ -200,12 +200,93 @@ project:
 | `MICROSOFT_SSO_ALLOWED_TENANT_IDS` | Microsoft tenants whose accounts may sign in |
 | `MICROSOFT_SSO_ALLOWED_DOMAINS` | Email domains that may sign in with Microsoft |
 | `MICROSOFT_SSO_ALLOW_PERSONAL_ACCOUNTS` | `true` to accept personal Microsoft accounts |
+| `DIGEST_FROM_EMAIL` | From address of the weekly digest (default `Abia State Executive Dashboard <noreply@abiaworkspace.com>`) |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Server-only Amazon SES credentials for sending the digest |
+| `AWS_SES_REGION` | SES region (falls back to `AWS_REGION`, then `eu-west-1`) |
+| `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`, `SES_REGION` | The same three settings under names AWS Amplify accepts |
+| `CRON_SECRET` | Shared secret for `/api/cron/weekly-digest` |
 
 Notes:
 
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` maps to the Supabase publishable or anon key.
 - `SUPABASE_SERVICE_ROLE_KEY` maps to the Supabase secret or service-role key.
 - Never expose `SUPABASE_SERVICE_ROLE_KEY` to the browser.
+
+## Email (Amazon SES)
+
+The app sends one kind of email: the weekly digest (a PDF attachment) to people
+who signed up at `/subscribe`, on Fridays through `/api/cron/weekly-digest`,
+plus the "send test digest" button under Manage → Digests. It is sent with
+Amazon SES, API v2 `SendEmail`, through the AWS SDK for JavaScript v3
+(`src/lib/email.ts`). One message goes to each subscriber, and a failure for
+one address is reported without stopping the rest.
+
+Each digest carries `List-Unsubscribe` and `List-Unsubscribe-Post` headers
+pointing at the subscriber's own `/api/digest/unsubscribe?token=…` link, so
+mail clients can show their "Unsubscribe" button. That route unsubscribes on
+both GET (the link in the email) and POST (one-click, RFC 8058). The link is
+built from `NEXT_PUBLIC_APP_URL`, which must be the public `https://` address
+in production.
+
+### Settings
+
+| Where it runs | Credentials | Region |
+| --- | --- | --- |
+| Local, or the EC2 host (`deploy/ansible`) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | `AWS_SES_REGION` |
+| AWS Amplify | `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY` | `SES_REGION` |
+
+- Amplify does not allow custom environment variables whose names start with
+  `AWS` (the prefix is reserved), which is why the second spelling exists.
+  `amplify.yml` copies the `SES_*` values into the server runtime. When both
+  spellings are set, `SES_*` wins.
+- The region is the first of `SES_REGION`, `AWS_SES_REGION`, `AWS_REGION`,
+  `AWS_DEFAULT_REGION` that is set, otherwise `eu-west-1`. On Amplify, set
+  `SES_REGION` explicitly: the runtime's own `AWS_REGION` is the Amplify app's
+  region, which may not be where the sender is verified.
+- With neither key pair set, nothing is sent: Manage → Digests shows a notice
+  and the cron route reports that email is not configured.
+- On Amplify the server runtime always carries its own temporary `AWS_*`
+  credentials, so with no `SES_*` keys the app does not show the notice there;
+  a send then fails with an access-denied error from SES, reported per
+  recipient.
+
+### What has to be done in AWS
+
+The app cannot do any of this. In the SES console, in the chosen region:
+
+1. **Verify the sender.** Create the domain identity `abiaworkspace.com` (or
+   only the address `noreply@abiaworkspace.com`). `DIGEST_FROM_EMAIL` must use
+   that domain or address.
+2. **Add the DKIM records** SES lists for the domain (three CNAMEs with Easy
+   DKIM) to its DNS and wait until the identity shows as verified.
+3. **Leave the SES sandbox**: Account dashboard → Request production access.
+   While the account is in the sandbox, only verified addresses receive mail
+   and sending is capped at 200 messages a day and 1 a second, so subscribers
+   would not get the digest.
+4. **Create an IAM user (or role) for sending only**, with a policy limited to
+   `ses:SendEmail` and `ses:SendRawEmail` on that identity:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["ses:SendEmail", "ses:SendRawEmail"],
+         "Resource": "arn:aws:ses:<region>:<account-id>:identity/abiaworkspace.com",
+         "Condition": {
+           "StringEquals": { "ses:FromAddress": "noreply@abiaworkspace.com" }
+         }
+       }
+     ]
+   }
+   ```
+
+   Create an access key for that user and put it in the environment as above.
+   Do not use a root or administrator key.
+
+Then check it with Manage → Digests → send test digest. A message with
+attachments may be at most 40 MB through the SES v2 API.
 
 ## Going live with Supabase
 

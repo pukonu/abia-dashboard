@@ -30,7 +30,10 @@ If a previous apply partially created Scheduler resources, run `terraform apply`
 again after pulling this fix — Terraform will replace the broken Scheduler pieces
 with the EventBridge rule.
 
-Amplify env must include the same `CRON_SECRET`, plus `SENDGRID_API_KEY` and Supabase keys.
+Amplify env must include the same `CRON_SECRET`, plus the Amazon SES settings
+(`SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`, `SES_REGION`: Amplify rejects names starting
+with `AWS`) and Supabase keys. This Terraform does not create the SES identity or the
+sending IAM user; see "Email (Amazon SES)" in the web app `README.md`.
 
 `terraform.tfvars` is gitignored (contains secrets). Commit `.tf` files and
 `terraform.tfvars.example` only. After `terraform init`, commit `.terraform.lock.hcl`
@@ -59,6 +62,6 @@ For **one invocation per week**:
 | EventBridge API Destinations | Free tier (64K/month) → **~$0** |
 | IAM | Free |
 | Amplify request (digest run) | Small SSR/API compute once a week — usually **cents or less** |
-| SendGrid | Depends on your SendGrid plan / email volume (not AWS) |
+| Amazon SES | Billed per email sent plus attachment data; see the SES pricing page for the current rate |
 
 **Bottom line:** the AWS scheduling pieces alone are effectively **free** at this volume.

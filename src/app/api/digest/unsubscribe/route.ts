@@ -1,21 +1,21 @@
 import { NextResponse } from "next/server";
 import { getAdminClient } from "@/lib/supabase-admin";
 
-/**
- * One-click unsubscribe from weekly digest emails.
- * GET /api/digest/unsubscribe?token=<uuid>
- */
-export async function GET(req: Request) {
+type UnsubscribeResult =
+  | { status: 200; email: string }
+  | { status: 400 | 404 | 503; title: string; message: string };
+
+async function unsubscribe(req: Request): Promise<UnsubscribeResult> {
   const url = new URL(req.url);
   const token = url.searchParams.get("token")?.trim();
 
   if (!token || !/^[0-9a-f-]{36}$/i.test(token)) {
-    return htmlResponse(400, "Invalid unsubscribe link", "This unsubscribe link is not valid.");
+    return { status: 400, title: "Invalid unsubscribe link", message: "This unsubscribe link is not valid." };
   }
 
   const admin = getAdminClient();
   if (!admin) {
-    return htmlResponse(503, "Unavailable", "Subscriptions are temporarily unavailable.");
+    return { status: 503, title: "Unavailable", message: "Subscriptions are temporarily unavailable." };
   }
 
   const { data, error } = await admin
@@ -25,7 +25,7 @@ export async function GET(req: Request) {
     .maybeSingle();
 
   if (error || !data) {
-    return htmlResponse(404, "Not found", "We could not find a subscription for this link.");
+    return { status: 404, title: "Not found", message: "We could not find a subscription for this link." };
   }
 
   if (!data.unsubscribed_at) {
@@ -35,11 +35,38 @@ export async function GET(req: Request) {
       .eq("id", data.id);
   }
 
+  return { status: 200, email: data.email };
+}
+
+/**
+ * Unsubscribe from weekly digest emails by the link in the email.
+ * GET /api/digest/unsubscribe?token=<uuid>
+ */
+export async function GET(req: Request) {
+  const result = await unsubscribe(req);
+  if (result.status !== 200) {
+    return htmlResponse(result.status, result.title, result.message);
+  }
   return htmlResponse(
     200,
     "Unsubscribed",
-    `You have been unsubscribed from the Abia weekly digest (${data.email}). You can resubscribe anytime at /subscribe.`
+    `You have been unsubscribed from the Abia weekly digest (${result.email}). You can resubscribe anytime at /subscribe.`
   );
+}
+
+/**
+ * One-click unsubscribe (RFC 8058): mail clients POST to the URL in the
+ * digest's List-Unsubscribe header, with the body "List-Unsubscribe=One-Click".
+ * The token in the URL is the only credential, as for GET.
+ * POST /api/digest/unsubscribe?token=<uuid>
+ */
+export async function POST(req: Request) {
+  const result = await unsubscribe(req);
+  const text = result.status === 200 ? "Unsubscribed" : result.message;
+  return new NextResponse(text, {
+    status: result.status,
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
 }
 
 function htmlResponse(status: number, title: string, message: string) {

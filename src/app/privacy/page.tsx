@@ -72,7 +72,7 @@ const SECTIONS: PolicySection[] = [
         <p>
           The <Link href="/subscribe">weekly email digest</Link> keeps the email address you give, your name if you
           choose to give one, and the dates you subscribed and were last sent a digest. They are used only to send
-          you the digest, which is delivered through the email service SendGrid.
+          you the digest, which is delivered through the email service Amazon SES (Amazon Web Services).
         </p>
         <p>
           Every digest has an unsubscribe link. Once you unsubscribe, no further digests are sent to that address.
@@ -151,7 +151,7 @@ const SECTIONS: PolicySection[] = [
             <strong>Amazon Web Services (AWS Amplify)</strong> hosts the website.
           </li>
           <li>
-            <strong>SendGrid</strong> delivers the weekly digest emails.
+            <strong>Amazon Simple Email Service (Amazon SES)</strong> delivers the weekly digest emails.
           </li>
           <li>
             <strong>Google Gemini</strong> writes the assistant&rsquo;s answers.
