@@ -31,6 +31,10 @@ keep_releases: "{{ lookup('ansible.builtin.ini', 'DEPLOY_KEEP_RELEASES', type='p
 # The PWA's source, relative to this folder (a sibling repo of webapp/).
 pwa_dir: "{{ (inventory_dir ~ '/' ~ lookup('ansible.builtin.ini', 'DEPLOY_PWA_DIR', type='properties', file=deploy_env_file, default='../../../pwa')) | realpath }}"
 
+# The database is on RDS (RDS_DATABASE_URL in the production env). Amazon's CA
+# bundle lets the app verify the server certificate.
+rds_ca_url: https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+
 # Image name, and the platform it is built for (the EC2 host is x86_64).
 image_name: abia-dashboard-web
 image_platform: linux/amd64

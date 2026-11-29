@@ -162,7 +162,13 @@
             path: "{{ deploy_root }}/{{ item }}"
             state: directory
             mode: "0755"
-          loop: ["", nginx, acme, images, pwa, pwa/releases, "pwa/releases/{{ release_id }}"]
+          loop: ["", nginx, acme, images, certs, pwa, pwa/releases, "pwa/releases/{{ release_id }}"]
+
+        - name: Fetch Amazon's RDS certificate bundle
+          ansible.builtin.get_url:
+            url: "{{ rds_ca_url }}"
+            dest: "{{ deploy_root }}/certs/rds-ca.pem"
+            mode: "0644"
 
         - name: Upload the production env
           ansible.builtin.copy:

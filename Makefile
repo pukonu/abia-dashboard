@@ -1,5 +1,5 @@
 .PHONY: help deploy-setup deploy-ping deploy-check deploy redeploy deploy-rollback \
-        deploy-status deploy-logs deploy-amplify
+        deploy-status deploy-logs deploy-push-data deploy-amplify
 
 help: ## Show this help
 	@echo "Abia Executive Dashboard — make targets:"
@@ -27,7 +27,7 @@ deploy-ping: ## Check Ansible can reach the server in deploy/ansible/.env
 	cd $(ANSIBLE_DIR) && .venv/bin/ansible abia_dashboard -m ping
 
 deploy-check: ## Syntax-check the deploy playbooks
-	cd $(ANSIBLE_DIR) && $(ANSIBLE_PLAYBOOK) --syntax-check site.yml redeploy.yml rollback.yml
+	cd $(ANSIBLE_DIR) && $(ANSIBLE_PLAYBOOK) --syntax-check site.yml redeploy.yml rollback.yml push-data.yml
 
 deploy: ## Build the web image + PWA, ship them, switch, reload nginx
 	cd $(ANSIBLE_DIR) && $(ANSIBLE_PLAYBOOK) site.yml $(DEPLOY_ARGS)
@@ -37,6 +37,9 @@ redeploy: ## Restart the current release with a fresh .env.production (no rebuil
 
 deploy-rollback: ## Serve the previous release again (DEPLOY_ARGS="-e to=<release id>")
 	cd $(ANSIBLE_DIR) && $(ANSIBLE_PLAYBOOK) rollback.yml $(DEPLOY_ARGS)
+
+deploy-push-data: ## Build the schema on RDS and copy the data from Supabase (first load only)
+	cd $(ANSIBLE_DIR) && $(ANSIBLE_PLAYBOOK) push-data.yml $(DEPLOY_ARGS)
 
 deploy-status: ## Show the server's container, served release and PWA build
 	$(DEPLOY_ANSIBLE) 'cd {{ deploy_root }} && docker compose ps && cat .env && echo "pwa -> $$(readlink pwa/current)"'

@@ -1,0 +1,143 @@
+---
+# Push the dashboard's data into the RDS database.
+#
+#   make deploy-push-data                       (from webapp/)
+#   make deploy-push-data DEPLOY_ARGS="--check" (show what it would do)
+#
+# Runs entirely on this machine: it needs to reach both databases, and the
+# server is not involved. Two steps:
+#
+#   1. Schema. If the RDS database is empty, build it: every migration in
+#      order (files/build-schema.sh). If it already has the schema, apply any
+#      newer migrations with `prisma migrate deploy`.
+#   2. Data. Copy every table from the Supabase database to RDS and compare
+#      row counts (files/copy-data.sh). Skipped when RDS already holds data,
+#      so running this again after the first load only applies new migrations.
+#
+# Where the connections come from (both files are gitignored):
+#   target  RDS_DATABASE_URL in deploy/ansible/.env.production
+#   source  DIRECT_URL in webapp/.env (Supabase's direct Postgres connection)
+#
+# Neither connection string is ever printed (no_log on the tasks that hold them).
+#
+# This is a one-way load into an empty database. It does not merge, and it
+# never writes to the source. To load afresh, empty the RDS database first.
+- name: Push the dashboard's data into RDS
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    files_dir: "{{ playbook_dir }}/files"
+    webapp_dir: "{{ playbook_dir }}/../.."
+    target_env_file: "{{ playbook_dir }}/.env.production"
+    source_env_file: "{{ playbook_dir }}/../../.env"
+
+  tasks:
+    - name: Check psql is installed on this machine
+      ansible.builtin.command: psql --version
+      changed_when: false
+
+    - name: Read the two database connections
+      no_log: true
+      ansible.builtin.set_fact:
+        target_url: >-
+          {{ lookup('ansible.builtin.ini', 'RDS_DATABASE_URL', type='properties', file=target_env_file, default='') | trim('"') | trim("'") }}
+        source_url: >-
+          {{ lookup('ansible.builtin.ini', 'DIRECT_URL', type='properties', file=source_env_file, default='') | trim('"') | trim("'") }}
+
+    - name: Stop if either connection is missing
+      ansible.builtin.assert:
+        that:
+          - target_url | length > 0
+          - source_url | length > 0
+        fail_msg: >-
+          Set RDS_DATABASE_URL in {{ target_env_file }} (the RDS database) and DIRECT_URL in
+          {{ source_env_file }} (the Supabase direct connection).
+        quiet: true
+
+    - name: Stop if source and target are the same server
+      no_log: true
+      ansible.builtin.assert:
+        that: (source_url | regex_replace('^.*@([^:/?]+).*$', '\\1')) != (target_url | regex_replace('^.*@([^:/?]+).*$', '\\1'))
+        fail_msg: The source and the target point at the same database server.
+        quiet: true
+
+    - name: See what the RDS database holds
+      no_log: true
+      ansible.builtin.command:
+        argv:
+          - psql
+          - "{{ target_url }}"
+          - -v
+          - ON_ERROR_STOP=1
+          - -qAt
+          - -c
+          - >-
+            select (select count(*) from information_schema.tables where table_schema = 'public'),
+                   coalesce((select sum((xpath('/row/c/text()', query_to_xml(format('select count(*) as c from public.%I', tablename), false, true, '')))[1]::text::int)
+                               from pg_tables
+                              where schemaname = 'public' and tablename not in ('_prisma_migrations', 'pwa_release_config')), 0)
+      environment:
+        PGCONNECT_TIMEOUT: "20"
+      register: target_state
+      changed_when: false
+
+    - name: Note the state of the RDS database
+      ansible.builtin.set_fact:
+        target_tables: "{{ target_state.stdout.split('|')[0] | int }}"
+        target_rows: "{{ target_state.stdout.split('|')[1] | int }}"
+
+    - name: Say what will happen
+      ansible.builtin.debug:
+        msg: >-
+          RDS has {{ target_tables }} tables and {{ target_rows }} rows.
+          Schema: {{ 'build from scratch' if target_tables | int == 0 else 'apply newer migrations' }}.
+          Data: {{ 'copy from Supabase' if target_rows | int == 0 else 'already loaded, not copied again' }}.
+
+    - name: Build the schema on the empty RDS database
+      when: target_tables | int == 0
+      no_log: true
+      ansible.builtin.command: "{{ files_dir }}/build-schema.sh"
+      environment:
+        TARGET_URL: "{{ target_url }}"
+        PGCONNECT_TIMEOUT: "20"
+      register: schema_build
+      changed_when: true
+
+    - name: Show the schema build
+      when: schema_build is not skipped
+      ansible.builtin.debug:
+        var: schema_build.stdout_lines
+
+    - name: Apply newer migrations
+      when: target_tables | int > 0
+      no_log: true
+      ansible.builtin.command: node node_modules/prisma/build/index.js migrate deploy
+      args:
+        chdir: "{{ webapp_dir }}"
+      environment:
+        DATABASE_URL: "{{ target_url }}"
+        DIRECT_URL: "{{ target_url }}"
+      register: migrate
+      changed_when: "'No pending migrations' not in migrate.stdout"
+
+    - name: Show the migration result
+      when: migrate is not skipped
+      ansible.builtin.debug:
+        msg: "{{ migrate.stdout_lines | select('search', 'migration|Applying|pending|applied') | list }}"
+
+    - name: Copy every table from Supabase to RDS
+      when: target_rows | int == 0
+      no_log: true
+      ansible.builtin.command: "{{ files_dir }}/copy-data.sh"
+      environment:
+        SOURCE_URL: "{{ source_url }}"
+        TARGET_URL: "{{ target_url }}"
+      register: data_copy
+      changed_when: true
+
+    - name: Show the copy and the row counts
+      when: data_copy is not skipped
+      ansible.builtin.debug:
+        var: data_copy.stdout_lines

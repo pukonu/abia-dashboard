@@ -17,12 +17,13 @@ services:
     env_file: app.env
     environment:
       NODE_ENV: production
+      # Verify the RDS server certificate against Amazon's CA bundle (fetched by site.yml).
+      RDS_CA_FILE: /certs/rds-ca.pem
       NODE_OPTIONS: --max-old-space-size={{ (mem_limit | regex_replace('m$', '') | int * 0.75) | int }}
     ports:
       - "127.0.0.1:{{ app_port }}:7401"
-    # Reach the host's own Postgres as host.docker.internal (PGHOST in app.env).
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./certs:/certs:ro
     mem_limit: {{ mem_limit }}
     logging:
       driver: json-file

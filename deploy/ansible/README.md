@@ -31,6 +31,7 @@ current Amplify console env):
 | `SENDGRID_API_KEY`, `DIGEST_FROM_EMAIL` | Weekly digest email |
 | `CRON_SECRET` | Protects `/api/cron/weekly-digest` (must match the EventBridge connection) |
 | `PWA_LOCAL_ORIGINS` | Optional: extra origins allowed to call AI chat (local dev) |
+| `RDS_DATABASE_URL` | The dashboard's database on RDS, `postgresql://…?sslmode=require`. Unquoted |
 | `DATABASE_URL`, `DIRECT_URL` | Not read by the running app (Prisma CLI only); harmless to include |
 
 There is no second env file for the PWA. Its build env is derived from `.env.production`
@@ -59,7 +60,11 @@ and certbot renews the other sites. So, the same way as Lawyers Deck:
   otherwise it's unlinked again. Certificates come from `certbot certonly --webroot`, so certbot
   never edits the file.
 - **Ansible is pinned to ansible-core 2.16**, the newest release that supports a Python 3.6 target.
-- **The database stays on Supabase.** Nothing here migrates it.
+- **The dashboard's data is on RDS** (`RDS_DATABASE_URL` in `.env.production`: the shared
+  `macro-db` instance, database and role `abiadashboard`). The deploy fetches Amazon's RDS
+  certificate bundle to `certs/rds-ca.pem` and the container verifies the server with it
+  (`RDS_CA_FILE`). Sign-in, the Manage console and result entry still call Supabase until
+  they are moved over.
 
 ```
 /home/ubuntu/containers/abia-dashboard/
@@ -143,3 +148,31 @@ Today both names are CNAMEs to Amplify's CloudFront. To move them:
 
 - **No AAAA record.** The instance has no public IPv6 address, and Let's Encrypt tries IPv6 first.
 - Once both apps are served from here and look right, the Amplify apps can be deleted.
+
+## Pushing the data into RDS
+
+```bash
+make deploy-push-data     # from webapp/
+```
+
+`push-data.yml` runs on this Mac (it needs `psql` and must reach both databases; the server is
+not involved):
+
+1. **Schema.** On an empty RDS database it builds everything: a small stand-in for Supabase's
+   `auth` schema, then every Prisma migration in numeric order, recorded in
+   `_prisma_migrations` (`files/build-schema.sh`). On a database that already has the schema it
+   runs `prisma migrate deploy` to apply newer migrations.
+2. **Data.** It copies every table from the Supabase database to RDS and compares row counts
+   (`files/copy-data.sh`). It is skipped when RDS already holds rows, so later runs only apply
+   migrations.
+
+The target is `RDS_DATABASE_URL` in `.env.production`; the source is `DIRECT_URL` in
+`webapp/.env` (Supabase's direct Postgres connection, which kept working when its API was
+restricted). Neither is printed. The load is one-way and never writes to the source. To load
+afresh, empty the RDS database first.
+
+Two things only the RDS master user can do, should they be needed: create the database and
+role, and grant the role `CREATE` on its database. The role cannot create other roles, which is
+why the Supabase role `authenticated` is not created (see the note in `build-schema.sh`).
+
+The first load was run on 29 November 2026; row counts and content checksums matched Supabase.
