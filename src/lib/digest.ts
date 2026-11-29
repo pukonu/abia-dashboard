@@ -6,8 +6,8 @@ import { appBaseUrl, EMAIL_NOT_CONFIGURED, isEmailConfigured, sendEmail } from "
 import { WeeklyDigestReport } from "./report";
 import { computeDashboard, delta, fmt, ratingFor, type Computed } from "./scoring";
 import { isSectorDashboardThematic } from "./sector-dashboard";
-import { getAdminClient } from "./supabase-admin";
 import { loadDashboardData } from "./datasource";
+import { isDatabaseConfigured, query } from "./db";
 
 export type DigestSubscriber = {
   id: string;
@@ -181,19 +181,17 @@ export async function renderWeeklyDigestPdf(c: Computed): Promise<Buffer> {
 }
 
 export async function listActiveSubscribers(): Promise<DigestSubscriber[]> {
-  const admin = getAdminClient();
-  if (!admin) return [];
-
-  const { data, error } = await admin
-    .from("digest_subscriptions")
-    .select("id, email, name, unsubscribe_token")
-    .is("unsubscribed_at", null)
-    .order("subscribed_at", { ascending: true });
-
-  if (error) {
-    throw new Error(`Failed to load subscribers: ${error.message}`);
+  if (!isDatabaseConfigured()) return [];
+  try {
+    return await query<DigestSubscriber>(
+      `select id, email, name, unsubscribe_token
+         from digest_subscriptions
+        where unsubscribed_at is null
+        order by subscribed_at, id`
+    );
+  } catch (err) {
+    throw new Error(`Failed to load subscribers: ${err instanceof Error ? err.message : String(err)}`);
   }
-  return (data ?? []) as DigestSubscriber[];
 }
 
 export type DigestSendResult = {
@@ -215,9 +213,8 @@ export async function sendWeeklyDigest(options?: {
     return { total: 0, sent: 0, failed: [], skippedReason: `Email is not configured. ${EMAIL_NOT_CONFIGURED}` };
   }
 
-  const admin = getAdminClient();
-  if (!admin) {
-    return { total: 0, sent: 0, failed: [], skippedReason: "Supabase service role is not configured." };
+  if (!isDatabaseConfigured()) {
+    return { total: 0, sent: 0, failed: [], skippedReason: "The database is not configured." };
   }
 
   let subscribers = await listActiveSubscribers();
@@ -228,15 +225,6 @@ export async function sendWeeklyDigest(options?: {
 
   if (subscribers.length === 0) {
     return { total: 0, sent: 0, failed: [], skippedReason: "No active subscribers." };
-  }
-
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-    return {
-      total: subscribers.length,
-      sent: 0,
-      failed: [],
-      skippedReason: "Digest requires Supabase credentials (live data).",
-    };
   }
 
   const data = await loadDashboardData();
@@ -275,10 +263,10 @@ export async function sendWeeklyDigest(options?: {
     }
 
     sent += 1;
-    await admin
-      .from("digest_subscriptions")
-      .update({ last_sent_at: new Date().toISOString() })
-      .eq("id", sub.id);
+    // Best effort: the email has gone; a failed timestamp must not report it as failed.
+    await query("update digest_subscriptions set last_sent_at = now() where id = $1", [sub.id]).catch((err) =>
+      console.error("Could not record the digest send time:", err instanceof Error ? err.message : err)
+    );
   }
 
   return { total: subscribers.length, sent, failed };

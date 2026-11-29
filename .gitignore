@@ -15,6 +15,9 @@ dist/
 .env*.local
 .env.production
 
+# Evidence photos kept on local disk in development (EVIDENCE_DIR)
+/storage/
+
 # Python
 __pycache__/
 

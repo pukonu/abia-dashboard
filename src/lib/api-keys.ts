@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { isMissingRelationError, query, queryOne } from "./db";
 import { loadManageAccess, type ManageAccess } from "./manage-access";
 
 /**
@@ -32,9 +32,9 @@ export function generateApiKey(): { key: string; prefix: string; hash: string } 
   return { key, prefix: key.slice(0, 12), hash: hashApiKey(key) };
 }
 
-/** True when the api_keys table has not been created yet (migration 22). */
-export function isMissingApiKeysTable(message: string): boolean {
-  return /api_keys|schema cache|does not exist|Could not find the table/i.test(message);
+/** True when a query failed because the api_keys table has not been created yet (migration 22). */
+export function isMissingApiKeysTable(err: unknown): boolean {
+  return isMissingRelationError(err);
 }
 
 export interface ApiCaller {
@@ -48,7 +48,7 @@ export type ApiAuthResult =
   | { ok: false; status: number; code: string; message: string };
 
 /** Resolves `Authorization: Bearer abia_…` to the key's user and their access. */
-export async function authenticateApiKey(request: Request, admin: SupabaseClient): Promise<ApiAuthResult> {
+export async function authenticateApiKey(request: Request): Promise<ApiAuthResult> {
   const header = request.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
   if (!match) {
@@ -64,13 +64,11 @@ export async function authenticateApiKey(request: Request, admin: SupabaseClient
     return { ok: false, status: 401, code: "invalid_api_key", message: "This is not a valid API key." };
   }
 
-  const found = await admin
-    .from("api_keys")
-    .select("id, user_id, name, revoked_at")
-    .eq("key_hash", hashApiKey(key))
-    .maybeSingle();
-  if (found.error) {
-    if (isMissingApiKeysTable(found.error.message)) {
+  let found: { id: string; user_id: string; name: string; revoked_at: string | null } | null;
+  try {
+    found = await queryOne("select id, user_id, name, revoked_at from api_keys where key_hash = $1", [hashApiKey(key)]);
+  } catch (err) {
+    if (isMissingApiKeysTable(err)) {
       return {
         ok: false,
         status: 503,
@@ -78,25 +76,25 @@ export async function authenticateApiKey(request: Request, admin: SupabaseClient
         message: "The publishing API has not been switched on for this dashboard yet.",
       };
     }
+    console.error("API key check failed:", err instanceof Error ? err.message : err);
     return { ok: false, status: 500, code: "server_error", message: "The API key could not be checked." };
   }
-  if (!found.data) {
+  if (!found) {
     return { ok: false, status: 401, code: "invalid_api_key", message: "This is not a valid API key." };
   }
-  if (found.data.revoked_at) {
+  if (found.revoked_at) {
     return { ok: false, status: 401, code: "revoked_api_key", message: "This API key has been revoked." };
   }
 
-  const access = await loadManageAccess(admin, found.data.user_id);
+  let access: ManageAccess;
+  try {
+    access = await loadManageAccess(found.user_id);
+  } catch (err) {
+    console.error("API key check failed:", err instanceof Error ? err.message : err);
+    return { ok: false, status: 500, code: "server_error", message: "The API key could not be checked." };
+  }
   // Best effort: a failed timestamp must not fail the request.
-  await admin
-    .from("api_keys")
-    .update({ last_used_at: new Date().toISOString() })
-    .eq("id", found.data.id)
-    .then(
-      () => undefined,
-      () => undefined
-    );
+  await query("update api_keys set last_used_at = now() where id = $1", [found.id]).catch(() => undefined);
 
-  return { ok: true, caller: { keyId: found.data.id, keyName: found.data.name, access } };
+  return { ok: true, caller: { keyId: found.id, keyName: found.name, access } };
 }

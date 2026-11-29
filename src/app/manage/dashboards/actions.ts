@@ -2,34 +2,36 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { dbErrorMessage, deleteRows, insertRow, query, updateRows } from "@/lib/db";
 import { canManageFramework, getManageAccess, requireSuperAdmin, SUPER_ADMIN_ONLY } from "@/lib/manage-access";
-import { getAdminClient } from "@/lib/supabase-admin";
 import type { DashboardChartType, DashboardScope } from "@/lib/types";
 
 const CHART_TYPES: DashboardChartType[] = ["trend", "bar", "radar", "stat", "pie"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /* ------------------------------------------------------------------ */
 /* Helpers (mirror manage/actions.ts patterns)                         */
 /* ------------------------------------------------------------------ */
 
-async function requireAdmin(backTo: string): Promise<SupabaseClient> {
-  // Custom dashboards are part of the framework: Super Admins only.
+/** Custom dashboards are part of the framework: Super Admins only. */
+async function requireAdmin(backTo: string): Promise<void> {
   await requireSuperAdmin(backTo);
-  const admin = getAdminClient();
-  if (!admin) {
-    redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — writes are disabled.")}`);
-  }
-  return admin;
 }
 
-async function getInlineAdmin(): Promise<{ admin?: SupabaseClient; error?: string }> {
+async function inlineAdminError(): Promise<string | null> {
   const access = await getManageAccess();
-  if (!access) return { error: "Please sign in to manage dashboards." };
-  if (!canManageFramework(access)) return { error: SUPER_ADMIN_ONLY };
-  const admin = getAdminClient();
-  if (!admin) return { error: "SUPABASE_SERVICE_ROLE_KEY is not set in .env — writes are disabled." };
-  return { admin };
+  if (!access) return "Please sign in to manage dashboards.";
+  if (!canManageFramework(access)) return SUPER_ADMIN_ONLY;
+  return null;
+}
+
+/** Runs a write and returns its result or its error message, so redirects stay outside the try. */
+async function attempt<T>(write: () => Promise<T>): Promise<{ value: T } | { error: string }> {
+  try {
+    return { value: await write() };
+  } catch (err) {
+    return { error: dbErrorMessage(err) };
+  }
 }
 
 function fail(backTo: string, message: string): never {
@@ -52,34 +54,34 @@ function strOrNull(v: FormDataEntryValue | null): string | null {
 
 export async function createDashboard(scope: DashboardScope, formData: FormData) {
   const backTo = "/manage/dashboards";
-  const admin = await requireAdmin(backTo);
+  await requireAdmin(backTo);
 
   const name = strOrNull(formData.get("name"));
   const targetId = strOrNull(formData.get(scope === "sector" ? "sector_id" : "lga_id"));
   if (!name) fail(backTo, "Name is required.");
   if (!targetId) fail(backTo, scope === "sector" ? "Pick a sector." : "Pick an LGA.");
 
-  const { data, error } = await admin
-    .from("dashboards")
-    .insert({
+  if (!UUID.test(targetId)) fail(backTo, scope === "sector" ? "Pick a sector." : "Pick an LGA.");
+
+  const created = await attempt(() =>
+    insertRow<{ id: string }>("dashboards", {
       name,
       description: strOrNull(formData.get("description")),
       scope,
       sector_id: scope === "sector" ? targetId : null,
       lga_id: scope === "lga" ? targetId : null,
     })
-    .select("id")
-    .single();
-  if (error) fail(backTo, `Could not create dashboard: ${error.message}`);
+  );
+  if ("error" in created) fail(backTo, `Could not create dashboard: ${created.error}`);
 
   revalidatePath("/", "layout");
-  redirect(`/manage/dashboards/${data.id}?msg=${encodeURIComponent("Dashboard created — add your first widget.")}`);
+  redirect(`/manage/dashboards/${created.value.id}?msg=${encodeURIComponent("Dashboard created — add your first widget.")}`);
 }
 
 /** Partial update: only fields present in the form are written. */
 export async function patchDashboard(id: string, formData: FormData) {
   const backTo = strOrNull(formData.get("_back")) ?? `/manage/dashboards/${id}`;
-  const admin = await requireAdmin(backTo);
+  await requireAdmin(backTo);
 
   const row: Record<string, unknown> = {};
   if (formData.has("name")) {
@@ -91,17 +93,19 @@ export async function patchDashboard(id: string, formData: FormData) {
   if (formData.has("published")) row.published = formData.get("published") === "true";
   if (Object.keys(row).length === 0) return;
 
-  const { error } = await admin.from("dashboards").update(row).eq("id", id);
-  if (error) fail(backTo, `Could not save: ${error.message}`);
+  if (!UUID.test(id)) fail(backTo, "Unknown dashboard.");
+  const saved = await attempt(() => updateRows("dashboards", row, { id }));
+  if ("error" in saved) fail(backTo, `Could not save: ${saved.error}`);
   const quiet = formData.get("_quiet") === "1";
   ok(backTo, quiet ? "" : "Dashboard updated.");
 }
 
 export async function deleteDashboard(id: string) {
   const backTo = "/manage/dashboards";
-  const admin = await requireAdmin(backTo);
-  const { error } = await admin.from("dashboards").delete().eq("id", id);
-  if (error) fail(`/manage/dashboards/${id}`, `Could not delete: ${error.message}`);
+  await requireAdmin(backTo);
+  if (!UUID.test(id)) fail(backTo, "Unknown dashboard.");
+  const removed = await attempt(() => deleteRows("dashboards", { id }));
+  if ("error" in removed) fail(`/manage/dashboards/${id}`, `Could not delete: ${removed.error}`);
   ok(backTo, "Dashboard deleted.");
 }
 
@@ -124,8 +128,8 @@ export interface WidgetInput {
 export async function saveWidgetInline(
   input: WidgetInput
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
-  const inline = await getInlineAdmin();
-  if (!inline.admin) return { ok: false, error: inline.error ?? "Writes are disabled." };
+  const denied = await inlineAdminError();
+  if (denied) return { ok: false, error: denied };
 
   if (!CHART_TYPES.includes(input.chart_type)) {
     return { ok: false, error: "Unknown chart type." };
@@ -141,6 +145,11 @@ export async function saveWidgetInline(
     return { ok: false, error: "Pie charts need at least 2 indicators." };
   }
 
+  if (!UUID.test(String(input.dashboard_id)) || !indicatorIds.every((id) => UUID.test(id))) {
+    return { ok: false, error: "Unknown dashboard or indicator." };
+  }
+  if (input.id && !UUID.test(String(input.id))) return { ok: false, error: "Unknown widget." };
+
   const row = {
     dashboard_id: input.dashboard_id,
     chart_type: input.chart_type,
@@ -151,29 +160,29 @@ export async function saveWidgetInline(
   };
 
   if (input.id) {
-    const { error } = await inline.admin.from("dashboard_widgets").update(row).eq("id", input.id);
-    if (error) return { ok: false, error: `Could not save widget: ${error.message}` };
+    const id = input.id;
+    const saved = await attempt(() => updateRows("dashboard_widgets", row, { id }));
+    if ("error" in saved) return { ok: false, error: `Could not save widget: ${saved.error}` };
     revalidatePath("/", "layout");
-    return { ok: true, id: input.id };
+    return { ok: true, id };
   }
 
-  const { data, error } = await inline.admin
-    .from("dashboard_widgets")
-    .insert({ ...row, position: input.position ?? 0 })
-    .select("id")
-    .single();
-  if (error) return { ok: false, error: `Could not add widget: ${error.message}` };
+  const added = await attempt(() =>
+    insertRow<{ id: string }>("dashboard_widgets", { ...row, position: Number(input.position) || 0 })
+  );
+  if ("error" in added) return { ok: false, error: `Could not add widget: ${added.error}` };
   revalidatePath("/", "layout");
-  return { ok: true, id: data.id };
+  return { ok: true, id: added.value.id };
 }
 
 export async function deleteWidgetInline(
   id: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const inline = await getInlineAdmin();
-  if (!inline.admin) return { ok: false, error: inline.error ?? "Writes are disabled." };
-  const { error } = await inline.admin.from("dashboard_widgets").delete().eq("id", id);
-  if (error) return { ok: false, error: `Could not delete widget: ${error.message}` };
+  const denied = await inlineAdminError();
+  if (denied) return { ok: false, error: denied };
+  if (!UUID.test(String(id))) return { ok: false, error: "Unknown widget." };
+  const removed = await attempt(() => deleteRows("dashboard_widgets", { id }));
+  if ("error" in removed) return { ok: false, error: `Could not delete widget: ${removed.error}` };
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -183,15 +192,22 @@ export async function reorderWidgetsInline(
   dashboardId: string,
   orderedIds: string[]
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const inline = await getInlineAdmin();
-  if (!inline.admin) return { ok: false, error: inline.error ?? "Writes are disabled." };
-  for (const [position, id] of orderedIds.entries()) {
-    const { error } = await inline.admin
-      .from("dashboard_widgets")
-      .update({ position })
-      .eq("id", id)
-      .eq("dashboard_id", dashboardId);
-    if (error) return { ok: false, error: `Could not reorder widgets: ${error.message}` };
+  const denied = await inlineAdminError();
+  if (denied) return { ok: false, error: denied };
+  if (!UUID.test(String(dashboardId)) || !Array.isArray(orderedIds) || !orderedIds.every((id) => UUID.test(String(id)))) {
+    return { ok: false, error: "Unknown dashboard or widget." };
+  }
+  if (orderedIds.length) {
+    // One statement: every widget gets its new position, or none does.
+    const saved = await attempt(() =>
+      query(
+        `update dashboard_widgets w set position = o.position - 1
+           from unnest($2::uuid[]) with ordinality as o(id, position)
+          where w.id = o.id and w.dashboard_id = $1`,
+        [dashboardId, orderedIds]
+      )
+    );
+    if ("error" in saved) return { ok: false, error: `Could not reorder widgets: ${saved.error}` };
   }
   revalidatePath("/", "layout");
   return { ok: true };

@@ -2,7 +2,7 @@ import { RefreshCw, Sparkles, Smartphone } from "lucide-react";
 import { Flash } from "@/components/forms";
 import { PageHeader } from "@/components/ui";
 import { nextAutoBuildId } from "@/lib/pwa-build-id";
-import { getAdminClient } from "@/lib/supabase-admin";
+import { isMissingRelationError, queryOne } from "@/lib/db";
 import { requireSuperAdmin } from "@/lib/manage-access";
 import {
   clearForceFlags,
@@ -33,29 +33,22 @@ export default async function ManagePwaReleasePage({
 }) {
   const { msg, err } = await searchParams;
   await requireSuperAdmin("/manage/pwa-release");
-  const admin = getAdminClient();
 
   let row: ConfigRow | null = null;
   let loadError: string | null = null;
 
-  if (!admin) {
-    loadError = "Supabase service role is not configured.";
-  } else {
-    const { data, error } = await admin
-      .from("pwa_release_config")
-      .select(
-        "min_client_build, latest_build, force_reload, force_reinstall, message, maintenance_active, maintenance_message, effective_at, updated_at"
-      )
-      .eq("id", "default")
-      .maybeSingle();
-
-    if (error) {
-      loadError = /pwa_release_config|relation|does not exist/i.test(error.message)
-        ? "The pwa_release_config table is missing. Run yarn db:deploy (migration 11)."
-        : error.message;
-    } else {
-      row = (data as ConfigRow | null) ?? null;
-    }
+  try {
+    row = await queryOne<ConfigRow>(
+      `select min_client_build, latest_build, force_reload, force_reinstall, message,
+              maintenance_active, maintenance_message, effective_at, updated_at
+         from pwa_release_config where id = 'default'`
+    );
+  } catch (error) {
+    loadError = isMissingRelationError(error)
+      ? "The pwa_release_config table is missing. Run yarn db:deploy (migration 11)."
+      : error instanceof Error
+        ? error.message
+        : String(error);
   }
 
   const previewBuild = nextAutoBuildId(row?.latest_build ?? null);

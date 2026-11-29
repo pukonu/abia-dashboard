@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Flash } from "@/components/forms";
 import { PageHeader, SectionTitle } from "@/components/ui";
 import { isEmailConfigured } from "@/lib/email";
-import { getAdminClient } from "@/lib/supabase-admin";
+import { isMissingRelationError, query } from "@/lib/db";
 import { requireSuperAdmin } from "@/lib/manage-access";
 import { sendTestDigest, removeSubscriber } from "./actions";
 
@@ -36,26 +36,22 @@ export default async function ManageSubscriptionsPage({
 }) {
   const { msg, err } = await searchParams;
   await requireSuperAdmin("/manage/subscriptions");
-  const admin = getAdminClient();
   const emailReady = isEmailConfigured();
 
   let rows: Row[] = [];
   let loadError: string | null = null;
 
-  if (!admin) {
-    loadError = "Supabase service role is not configured.";
-  } else {
-    const { data, error } = await admin
-      .from("digest_subscriptions")
-      .select("id, email, name, subscribed_at, unsubscribed_at, last_sent_at")
-      .order("subscribed_at", { ascending: false });
-    if (error) {
-      loadError = error.message.includes("digest_subscriptions")
-        ? "The digest_subscriptions table is missing. Run yarn db:deploy (migration 8)."
-        : error.message;
-    } else {
-      rows = (data ?? []) as Row[];
-    }
+  try {
+    rows = await query<Row>(
+      `select id, email, name, subscribed_at, unsubscribed_at, last_sent_at
+         from digest_subscriptions order by subscribed_at desc`
+    );
+  } catch (error) {
+    loadError = isMissingRelationError(error)
+      ? "The digest_subscriptions table is missing. Run yarn db:deploy (migration 8)."
+      : error instanceof Error
+        ? error.message
+        : String(error);
   }
 
   const active = rows.filter((r) => !r.unsubscribed_at);

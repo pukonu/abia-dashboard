@@ -3,11 +3,10 @@ import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { Flash, inputClass } from "@/components/forms";
+import { countUsers, getServerUser, isAuthConfigured } from "@/lib/auth";
 import { canEnterResults, getManageAccess } from "@/lib/manage-access";
 import { getMicrosoftSsoConfig } from "@/lib/microsoft-sso";
 import { safeManagePath } from "@/lib/safe-next";
-import { getServerUser } from "@/lib/supabase-auth";
-import { getAdminClient } from "@/lib/supabase-admin";
 import {
   bootstrapManageUser,
   signInManageUser,
@@ -56,9 +55,15 @@ export default async function LoginPage({
     );
   }
 
-  const admin = getAdminClient();
-  const firstUserCheck = admin ? await admin.auth.admin.listUsers({ page: 1, perPage: 1 }) : null;
-  const needsBootstrap = !firstUserCheck?.error && (firstUserCheck?.data?.users ?? []).length === 0;
+  // First-user setup is offered only when the database answers and holds no account at all.
+  let needsBootstrap = false;
+  if (isAuthConfigured()) {
+    try {
+      needsBootstrap = (await countUsers()) === 0;
+    } catch (error) {
+      console.error("Could not count accounts:", error instanceof Error ? error.message : error);
+    }
+  }
   // The first account is created with a password; Microsoft sign-in is offered once it exists.
   const showMicrosoft = !needsBootstrap && getMicrosoftSsoConfig() !== null;
 

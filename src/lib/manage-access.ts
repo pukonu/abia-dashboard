@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { getAdminClient } from "./supabase-admin";
-import { getServerUser } from "./supabase-auth";
+import { getServerUser } from "./auth";
+import { query, queryOne } from "./db";
 
 export type ManageRole = "super_admin" | "data_analyst" | "mda_admin" | "lga_officer" | "guest";
 
@@ -20,29 +19,38 @@ export type ManageAccess = {
   lgaIds: string[];
 };
 
-/** Role and MDA / LGA assignments of one user, read with the service role. */
-export async function loadManageAccess(admin: SupabaseClient, userId: string): Promise<ManageAccess> {
-  const [{ data: roleRow }, { data: assignments }, { data: lgaAssignments }] = await Promise.all([
-    admin.from("manage_user_roles").select("role").eq("user_id", userId).maybeSingle(),
-    admin.from("manage_user_mdas").select("mda_id").eq("user_id", userId),
-    // manage_user_lgas arrives with migration 18; older databases return an error → no LGAs.
-    admin.from("manage_user_lgas").select("lga_id").eq("user_id", userId),
-  ]);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Role and MDA / LGA assignments of one account (Guest when it has no role row). */
+export async function loadManageAccess(userId: string): Promise<ManageAccess> {
+  if (!UUID.test(userId)) return { userId, role: "guest", mdaIds: [], lgaIds: [] };
+  const [roleRow, assignments, lgaAssignments] = await Promise.all([
+    queryOne<{ role: ManageRole }>("select role from manage_user_roles where user_id = $1", [userId]),
+    query<{ mda_id: string }>("select mda_id from manage_user_mdas where user_id = $1", [userId]),
+    query<{ lga_id: string }>("select lga_id from manage_user_lgas where user_id = $1", [userId]),
+  ]);
   return {
     userId,
-    role: (roleRow?.role as ManageRole | undefined) ?? "guest",
-    mdaIds: (assignments ?? []).map((assignment) => assignment.mda_id),
-    lgaIds: (lgaAssignments ?? []).map((assignment) => assignment.lga_id),
+    role: roleRow?.role ?? "guest",
+    mdaIds: assignments.map((assignment) => assignment.mda_id),
+    lgaIds: lgaAssignments.map((assignment) => assignment.lga_id),
   };
 }
 
+/**
+ * The signed-in user's access, or null when nobody is signed in. If the
+ * database cannot be read the user is treated as a Guest: no access is the
+ * safe answer.
+ */
 export async function getManageAccess(): Promise<ManageAccess | null> {
   const user = await getServerUser();
   if (!user) return null;
-  const admin = getAdminClient();
-  if (!admin) return { userId: user.id, role: "guest", mdaIds: [], lgaIds: [] };
-  return loadManageAccess(admin, user.id);
+  try {
+    return await loadManageAccess(user.id);
+  } catch (err) {
+    console.error("Could not load the user's role:", err instanceof Error ? err.message : err);
+    return { userId: user.id, role: "guest", mdaIds: [], lgaIds: [] };
+  }
 }
 
 export async function requireSuperAdmin(backTo = "/manage"): Promise<ManageAccess> {
@@ -77,9 +85,9 @@ export type ResultLocation = {
 
 /**
  * Builds a per-request check of whether this user may write a result at a
- * location. It applies the same rule as the database's `can_write_result`
- * (migration 18), which governs the PWA and native app; the webapp writes with
- * the service role, so it has to apply the rule itself:
+ * location. This is the one place the rule lives: the Manage console, the
+ * publishing API (/api/v1/results) and the phone apps' API (/api/results) all
+ * go through it.
  *
  *   super_admin, data_analyst  any result
  *   mda_admin                  facilities of their MDAs; otherwise indicators
@@ -89,19 +97,16 @@ export type ResultLocation = {
  *
  * Lookups are cached, so one checker can vet a whole batch or CSV import.
  */
-export function resultWriteChecker(
-  admin: SupabaseClient,
-  access: ManageAccess
-): (location: ResultLocation) => Promise<boolean> {
+export function resultWriteChecker(access: ManageAccess): (location: ResultLocation) => Promise<boolean> {
   const entities = new Map<string, Promise<{ mda_id: string; lga_id: string } | null>>();
   const indicatorMdas = new Map<string, Promise<string | null>>();
 
   const entityOf = (id: string) => {
     let hit = entities.get(id);
     if (!hit) {
-      hit = Promise.resolve(admin.from("entities").select("mda_id, lga_id").eq("id", id).maybeSingle()).then(
-        ({ data }) => (data as { mda_id: string; lga_id: string } | null) ?? null
-      );
+      hit = UUID.test(id)
+        ? queryOne<{ mda_id: string; lga_id: string }>("select mda_id, lga_id from entities where id = $1", [id])
+        : Promise.resolve(null);
       entities.set(id, hit);
     }
     return hit;
@@ -109,9 +114,11 @@ export function resultWriteChecker(
   const responsibleMdaOf = (id: string) => {
     let hit = indicatorMdas.get(id);
     if (!hit) {
-      hit = Promise.resolve(admin.from("indicators").select("responsible_mda_id").eq("id", id).maybeSingle()).then(
-        ({ data }) => (data?.responsible_mda_id as string | null | undefined) ?? null
-      );
+      hit = UUID.test(id)
+        ? queryOne<{ responsible_mda_id: string | null }>("select responsible_mda_id from indicators where id = $1", [
+            id,
+          ]).then((row) => row?.responsible_mda_id ?? null)
+        : Promise.resolve(null);
       indicatorMdas.set(id, hit);
     }
     return hit;

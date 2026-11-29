@@ -94,7 +94,7 @@ export default async function SubscribePage({
             </ul>
           </div>
           <p className="border-t border-zinc-100 pt-4 text-xs text-zinc-400">
-            Digests use live Supabase data. Public dashboards remain available anytime at the overview
+            Digests use the live dashboard data. Public dashboards remain available anytime at the overview
             and sector pages.
           </p>
         </aside>

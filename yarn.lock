@@ -12,6 +12,38 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@aws-sdk/checksums@npm:^3.1002.7":
+  version: 3.1002.7
+  resolution: "@aws-sdk/checksums@npm:3.1002.7"
+  dependencies:
+    "@aws-sdk/core": "npm:^3.981.2"
+    "@aws-sdk/types": "npm:^3.975.1"
+    "@smithy/core": "npm:^3.41.1"
+    "@smithy/types": "npm:^4.20.0"
+    tslib: "npm:^2.6.2"
+  checksum: 10c0/ec56664c065212d412f4a7ac723755df18e1d3a3303a154deb10509bea48f7d220c5bee804269298be731a4fc6ce4a241760dc80055dac55ea544a02f502def2
+  languageName: node
+  linkType: hard
+
+"@aws-sdk/client-s3@npm:^3.1179.0":
+  version: 3.1179.0
+  resolution: "@aws-sdk/client-s3@npm:3.1179.0"
+  dependencies:
+    "@aws-sdk/checksums": "npm:^3.1002.7"
+    "@aws-sdk/core": "npm:^3.981.2"
+    "@aws-sdk/credential-provider-node": "npm:^3.972.99"
+    "@aws-sdk/middleware-sdk-s3": "npm:^3.972.92"
+    "@aws-sdk/signature-v4-multi-region": "npm:^3.996.52"
+    "@aws-sdk/types": "npm:^3.975.1"
+    "@smithy/core": "npm:^3.41.1"
+    "@smithy/fetch-http-handler": "npm:^5.8.1"
+    "@smithy/node-http-handler": "npm:^4.14.2"
+    "@smithy/types": "npm:^4.20.0"
+    tslib: "npm:^2.6.2"
+  checksum: 10c0/8db2135ab75c7764458c4fb678c6cb05cac452b23fef2cad1b8e61715d099c7a31e08888cd2100f0c28989198091a6dd5026b8398368232557c745d0043b88e8
+  languageName: node
+  linkType: hard
+
 "@aws-sdk/client-sesv2@npm:^3.1179.0":
   version: 3.1179.0
   resolution: "@aws-sdk/client-sesv2@npm:3.1179.0"
@@ -166,6 +198,20 @@ __metadata:
     "@smithy/types": "npm:^4.20.0"
     tslib: "npm:^2.6.2"
   checksum: 10c0/67f990880146ec49cc820bbf1f59dca2d75e45e0e9bdceedc3b3304f504b201a8c8105e4d6f8a0b1e0ac458869337e5515fc6773ea92bf333b90f4fc4659a5c6
+  languageName: node
+  linkType: hard
+
+"@aws-sdk/middleware-sdk-s3@npm:^3.972.92":
+  version: 3.972.92
+  resolution: "@aws-sdk/middleware-sdk-s3@npm:3.972.92"
+  dependencies:
+    "@aws-sdk/core": "npm:^3.981.2"
+    "@aws-sdk/signature-v4-multi-region": "npm:^3.996.52"
+    "@aws-sdk/types": "npm:^3.975.1"
+    "@smithy/core": "npm:^3.41.1"
+    "@smithy/types": "npm:^4.20.0"
+    tslib: "npm:^2.6.2"
+  checksum: 10c0/67e42fa8d04c7629049f1a57929fed8ede73b2b8e9378bb5a28b938f3bf9242bd2c0c8b0daea7bb02ba39e917a6a2ab35d87daaa7bf0d1967c47b41a10311f07
   languageName: node
   linkType: hard
 
@@ -1842,84 +1888,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@supabase/auth-js@npm:2.110.1":
-  version: 2.110.1
-  resolution: "@supabase/auth-js@npm:2.110.1"
-  dependencies:
-    tslib: "npm:2.8.1"
-  checksum: 10c0/5fbd8266a2d8e8946a8f4e6ce7583fdb82391e7bee9cccdd14078d2c53a08b21c9c1fe1b0cafa08bc51e4768382e9bb42fadee789cf7a2f8d751a3e090c925db
-  languageName: node
-  linkType: hard
-
-"@supabase/functions-js@npm:2.110.1":
-  version: 2.110.1
-  resolution: "@supabase/functions-js@npm:2.110.1"
-  dependencies:
-    tslib: "npm:2.8.1"
-  checksum: 10c0/d00df83a276ced59477635fb666d8bc34e418f9df6406d8b8d81789c709d637e9d1de1526ced46215755c4ef7f60b1a46f4e5a67694e5aa8456843f0afc51764
-  languageName: node
-  linkType: hard
-
-"@supabase/phoenix@npm:0.4.4":
-  version: 0.4.4
-  resolution: "@supabase/phoenix@npm:0.4.4"
-  checksum: 10c0/b4ba930c82b20d412358826aa87ce0735147fd168efb817bfc34e31d78605220947dc7c5844726268ac6bf338f0cd081f9908a7bab87aaff4058cb80bf71ab5b
-  languageName: node
-  linkType: hard
-
-"@supabase/postgrest-js@npm:2.110.1":
-  version: 2.110.1
-  resolution: "@supabase/postgrest-js@npm:2.110.1"
-  dependencies:
-    tslib: "npm:2.8.1"
-  checksum: 10c0/484014838ce996343935967e54c4d8b9812f5bf739fc87b69a57e764b8e5b34f752ff41c74c75cc4734d6b97efe7fa626fe03829c896468122c5df96b59ad545
-  languageName: node
-  linkType: hard
-
-"@supabase/realtime-js@npm:2.110.1":
-  version: 2.110.1
-  resolution: "@supabase/realtime-js@npm:2.110.1"
-  dependencies:
-    "@supabase/phoenix": "npm:0.4.4"
-    tslib: "npm:2.8.1"
-  checksum: 10c0/a20dabe16bb5d1e2fdc85d6d10fc336a65c9019aea2c878a5c861f1662d4b617015ddb5649908828d18c582af2765b0a33c22906280a4730f0b25ea06b215290
-  languageName: node
-  linkType: hard
-
-"@supabase/ssr@npm:^0.12.0":
-  version: 0.12.0
-  resolution: "@supabase/ssr@npm:0.12.0"
-  dependencies:
-    cookie: "npm:^1.0.2"
-  peerDependencies:
-    "@supabase/supabase-js": ^2.108.0
-  checksum: 10c0/1cdc7e4305d310c76488da5c5ab3801683889264bd5e2dcde79ef6de985c72d8a45d9690eae373c9a74e724bc69d34307c87e89de02e22aba0269c7ffa6ed3c5
-  languageName: node
-  linkType: hard
-
-"@supabase/storage-js@npm:2.110.1":
-  version: 2.110.1
-  resolution: "@supabase/storage-js@npm:2.110.1"
-  dependencies:
-    iceberg-js: "npm:^0.8.1"
-    tslib: "npm:2.8.1"
-  checksum: 10c0/ae81d03bddce59cc9151544fba388237d647f7151f49239aa96efaf12c720e95692345a3cafd967b8d34c78a93919ca019e887deb7c474962345dce0b4be0b96
-  languageName: node
-  linkType: hard
-
-"@supabase/supabase-js@npm:^2.109.0":
-  version: 2.110.1
-  resolution: "@supabase/supabase-js@npm:2.110.1"
-  dependencies:
-    "@supabase/auth-js": "npm:2.110.1"
-    "@supabase/functions-js": "npm:2.110.1"
-    "@supabase/postgrest-js": "npm:2.110.1"
-    "@supabase/realtime-js": "npm:2.110.1"
-    "@supabase/storage-js": "npm:2.110.1"
-  checksum: 10c0/ac9936eb01de1f2076b50e052fa4accd6c9f67b5a8af6ba4c000ef8f85ccfeb7f51306d109786e1e58250902c362b5ed26794470e2c4f9c21074f528727021b9
-  languageName: node
-  linkType: hard
-
 "@swc/helpers@npm:0.5.15":
   version: 0.5.15
   resolution: "@swc/helpers@npm:0.5.15"
@@ -2630,12 +2598,11 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "abia-state-dashboard@workspace:."
   dependencies:
+    "@aws-sdk/client-s3": "npm:^3.1179.0"
     "@aws-sdk/client-sesv2": "npm:^3.1179.0"
     "@modelcontextprotocol/server": "npm:^2.4.0"
     "@prisma/client": "npm:^7.8.0"
     "@react-pdf/renderer": "npm:^4.5.1"
-    "@supabase/ssr": "npm:^0.12.0"
-    "@supabase/supabase-js": "npm:^2.109.0"
     "@tailwindcss/oxide-linux-x64-gnu": "npm:^4.3.2"
     "@tailwindcss/postcss": "npm:^4"
     "@types/node": "npm:^20"
@@ -2643,6 +2610,7 @@ __metadata:
     "@types/react": "npm:^19"
     "@types/react-dom": "npm:^19"
     babel-plugin-react-compiler: "npm:1.0.0"
+    bcryptjs: "npm:^3.0.3"
     eslint: "npm:^9"
     eslint-config-next: "npm:16.2.10"
     exceljs: "npm:^4.4.0"
@@ -3007,6 +2975,15 @@ __metadata:
   bin:
     baseline-browser-mapping: dist/cli.cjs
   checksum: 10c0/4a9f54818d17d8dbee69096563b2cd5e2175f66752c479f1c10d31e072c1c2b7241a9bdaee78d5236178c581ca2735e75fbb0d0877d6492958eed9f6e46e03f3
+  languageName: node
+  linkType: hard
+
+"bcryptjs@npm:^3.0.3":
+  version: 3.0.3
+  resolution: "bcryptjs@npm:3.0.3"
+  bin:
+    bcrypt: bin/bcrypt
+  checksum: 10c0/127c94699f07eab5fbbb89d600c3f0e36ae6fd001e028139740b41fffb62a23a2743523fb88f442ae3308a27d4843b97ccb9e436d78f5c5899be187d0972c6d5
   languageName: node
   linkType: hard
 
@@ -3409,13 +3386,6 @@ __metadata:
   version: 2.0.0
   resolution: "convert-source-map@npm:2.0.0"
   checksum: 10c0/8f2f7a27a1a011cc6cc88cc4da2d7d0cfa5ee0369508baae3d98c260bb3ac520691464e5bbe4ae7cdf09860c1d69ecc6f70c63c6e7c7f7e3f18ec08484dc7d9b
-  languageName: node
-  linkType: hard
-
-"cookie@npm:^1.0.2":
-  version: 1.1.1
-  resolution: "cookie@npm:1.1.1"
-  checksum: 10c0/79c4ddc0fcad9c4f045f826f42edf54bcc921a29586a4558b0898277fa89fb47be95bc384c2253f493af7b29500c830da28341274527328f18eba9f58afa112c
   languageName: node
   linkType: hard
 
@@ -5040,13 +5010,6 @@ __metadata:
   version: 1.14.1
   resolution: "hyphen@npm:1.14.1"
   checksum: 10c0/347af725468eeb79fb7c2a42a494fd8cbf6d34d560bb6b2d49e777194dfceffa1d31b91e43d6fdec0ae3ab100b6fe6524656d51214e901389828a2e1d91657fb
-  languageName: node
-  linkType: hard
-
-"iceberg-js@npm:^0.8.1":
-  version: 0.8.1
-  resolution: "iceberg-js@npm:0.8.1"
-  checksum: 10c0/e504da64cc26e8ad7c5344353a7203c671a740c14eb6086f20505f5e9739cab774493e616032530c962df97f2a855115cc2e89a47dd81581df5917b21a69ec48
   languageName: node
   linkType: hard
 
@@ -8335,7 +8298,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tslib@npm:2.8.1, tslib@npm:^2.4.0, tslib@npm:^2.8.0, tslib@npm:^2.8.1":
+"tslib@npm:^2.4.0, tslib@npm:^2.8.0, tslib@npm:^2.8.1":
   version: 2.8.1
   resolution: "tslib@npm:2.8.1"
   checksum: 10c0/9c4759110a19c53f992d9aae23aac5ced636e99887b51b9e61def52611732872ff7668757d4e4c61f19691e36f4da981cd9485e869b4a7408d689f6bf1f14e62

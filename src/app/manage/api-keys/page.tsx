@@ -3,8 +3,9 @@ import { Flash } from "@/components/forms";
 import ApiKeyCreateForm from "@/components/manage/ApiKeyCreateForm";
 import { Crumbs, PageHeader, SectionTitle } from "@/components/ui";
 import { isMissingApiKeysTable, type ApiKeyRow } from "@/lib/api-keys";
+import { listUsers, type AppUserListing } from "@/lib/auth";
+import { query } from "@/lib/db";
 import { MANAGE_ROLE_OPTIONS, requireSuperAdmin } from "@/lib/manage-access";
-import { getAdminClient } from "@/lib/supabase-admin";
 import { revokeApiKey } from "./actions";
 
 export const metadata = { title: "API keys" };
@@ -21,7 +22,6 @@ export default async function ManageApiKeysPage({
 }) {
   await requireSuperAdmin("/manage/api-keys");
   const { msg, err } = await searchParams;
-  const admin = getAdminClient();
 
   const header = (
     <>
@@ -35,51 +35,46 @@ export default async function ManageApiKeysPage({
     </>
   );
 
-  if (!admin) {
-    return (
-      <>
-        {header}
-        <div className="card card-pad text-sm text-zinc-500">
-          `SUPABASE_SERVICE_ROLE_KEY` is not configured, so API keys are unavailable.
-        </div>
-      </>
-    );
-  }
-
-  const [keysRes, usersRes, rolesRes] = await Promise.all([
-    admin
-      .from("api_keys")
-      .select("id, user_id, name, key_prefix, created_at, last_used_at, revoked_at")
-      .order("created_at", { ascending: false }),
-    admin.auth.admin.listUsers({ page: 1, perPage: 200 }),
-    admin.from("manage_user_roles").select("user_id, role"),
-  ]);
-
-  if (keysRes.error && isMissingApiKeysTable(keysRes.error.message)) {
+  let keys: ApiKeyRow[] = [];
+  let users: AppUserListing[] = [];
+  let roles: Array<{ user_id: string; role: string }> = [];
+  try {
+    [keys, users, roles] = await Promise.all([
+      query<ApiKeyRow>(
+        "select id, user_id, name, key_prefix, created_at, last_used_at, revoked_at from api_keys order by created_at desc"
+      ),
+      listUsers(),
+      query<{ user_id: string; role: string }>("select user_id, role from manage_user_roles"),
+    ]);
+  } catch (error) {
     return (
       <>
         {header}
         <div className="card card-pad text-sm text-zinc-600 dark:text-zinc-300">
-          <p className="font-semibold text-zinc-900 dark:text-zinc-100">The publishing API is not switched on yet.</p>
-          <p className="mt-1">
-            Apply database migration 22 (<code>yarn db:deploy</code> in the webapp), then reload this page to issue the
-            first key.
-          </p>
+          {isMissingApiKeysTable(error) ? (
+            <>
+              <p className="font-semibold text-zinc-900 dark:text-zinc-100">The publishing API is not switched on yet.</p>
+              <p className="mt-1">
+                Apply the database migrations (<code>yarn db:deploy</code> in the webapp), then reload this page to
+                issue the first key.
+              </p>
+            </>
+          ) : (
+            <p>API keys could not be loaded: {error instanceof Error ? error.message : String(error)}</p>
+          )}
         </div>
       </>
     );
   }
 
-  const keys = (keysRes.data ?? []) as ApiKeyRow[];
-  const users = usersRes.error ? [] : usersRes.data.users;
-  const roleByUser = new Map((rolesRes.data ?? []).map((row) => [row.user_id as string, row.role as string]));
+  const roleByUser = new Map(roles.map((row) => [row.user_id, row.role]));
   const roleLabel = (userId: string) =>
     MANAGE_ROLE_OPTIONS.find((option) => option.value === (roleByUser.get(userId) ?? "guest"))?.label ?? "Guest";
   const emailOf = (userId: string) => users.find((user) => user.id === userId)?.email ?? "Deleted account";
 
   const eligible = users
     .filter((user) => (roleByUser.get(user.id) ?? "guest") !== "guest")
-    .map((user) => ({ id: user.id, label: `${user.email ?? user.id} · ${roleLabel(user.id)}` }))
+    .map((user) => ({ id: user.id, label: `${user.email} · ${roleLabel(user.id)}` }))
     .sort((a, b) => a.label.localeCompare(b.label));
 
   const active = keys.filter((key) => !key.revoked_at);

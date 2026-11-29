@@ -86,7 +86,7 @@ export default async function LgasPage({
         ))}
       </CardList>
       <p className="mt-3 text-xs text-zinc-400">
-        LGAs without measured entities yet show “—”. Add entities and results in Supabase to include them.
+        LGAs without measured entities yet show “—”. Add facilities and results in Manage to include them.
       </p>
     </>
   );

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { canEnterResults, canManageFramework, getManageAccess } from "@/lib/manage-access";
-import { getServerUser, isAuthConfigured } from "@/lib/supabase-auth";
+import { getServerUser, isAuthConfigured } from "@/lib/auth";
 import { signOutManageUser } from "./auth-actions";
 
 export default async function ManageLayout({
@@ -14,8 +14,8 @@ export default async function ManageLayout({
       <div className="card card-pad">
         <h2 className="text-base font-semibold text-zinc-900">Manage access is not configured</h2>
         <p className="mt-2 text-sm text-zinc-500">
-          Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env` to enable
-          login for the management console.
+          Set `RDS_DATABASE_URL` in `.env` (the dashboard&apos;s Postgres database) to enable login for
+          the management console.
         </p>
       </div>
     );

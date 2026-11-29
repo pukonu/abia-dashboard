@@ -1,21 +1,19 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
+import { findOrCreateMicrosoftUser, isAuthConfigured, startWebSession } from "@/lib/auth";
 import { canEnterResults, loadManageAccess } from "@/lib/manage-access";
 import {
   decodeSsoFlow,
   describeProviderError,
   exchangeCodeForIdToken,
   getMicrosoftSsoConfig,
-  MICROSOFT_PROVIDER,
   SSO_CALLBACK_PATH,
   SSO_FLOW_COOKIE,
   stateMatches,
   verifyIdToken,
 } from "@/lib/microsoft-sso";
 import { safeManagePath } from "@/lib/safe-next";
-import { getAdminClient } from "@/lib/supabase-admin";
-import { createServerSupabase, isAuthConfigured } from "@/lib/supabase-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -25,13 +23,15 @@ export const dynamic = "force-dynamic";
  * It checks the state against this browser's attempt, redeems the code with
  * Microsoft for an ID token, verifies it and applies the app's rule (allowed
  * tenants and/or verified email domains; the app registration itself lets any
- * Microsoft account in) and only then asks Supabase to turn it into the same
- * session cookies a password sign-in sets. An account that fails a check never
- * gets a session or a user record.
+ * Microsoft account in) and only then starts the same cookie session a
+ * password sign-in starts. An account that fails a check never gets a session
+ * or a user record.
  *
- * A first-time Microsoft user gets no role here. Like any account without a
- * row in `manage_user_roles` they are a view-only Guest until a Super Admin
- * assigns a role in Manage → Users.
+ * The verified email address decides the account: an existing account with
+ * that address (however it was created) is the same person and keeps its role;
+ * otherwise a new account is created with no password and no role. Like any
+ * account without a row in `manage_user_roles` it is a view-only Guest until a
+ * Super Admin assigns a role in Manage → Users.
  */
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
@@ -68,34 +68,24 @@ export async function GET(request: NextRequest) {
   const check = await verifyIdToken(exchange.idToken, config, flow);
   if (!check.ok) return failWith(check.reason);
 
-  const supabase = await createServerSupabase();
-  let userId: string | null = null;
-  let failure = "Microsoft sign-in could not be completed. Try again, or use your password.";
+  let userId: string;
   try {
-    const { data, error } = await supabase.auth.signInWithIdToken({
-      provider: MICROSOFT_PROVIDER,
-      token: exchange.idToken,
-      nonce: flow.nonce,
-    });
-    if (error) {
-      // Supabase's reason (provider disabled, audience mismatch, …) is for the administrator; it holds no token.
-      console.error(`Microsoft sign-in: Supabase refused the ID token (${error.code ?? error.status ?? "error"}: ${error.message}).`);
-      if (error.code === "provider_disabled" || /not enabled/i.test(error.message)) {
-        failure = "Microsoft sign-in is not switched on yet. Use your email and password, or ask the administrator to enable it.";
-      } else if (/audience/i.test(error.message)) {
-        failure = "Microsoft sign-in is not fully set up (the client ID in Supabase does not match). Use your password and tell the administrator.";
-      }
-    } else {
-      userId = data.user?.id ?? null;
-    }
-  } catch {
-    userId = null;
+    const { user } = await findOrCreateMicrosoftUser(check.email);
+    await startWebSession(user.id);
+    userId = user.id;
+  } catch (err) {
+    // Fail closed: no account and no session unless every step worked.
+    console.error("Microsoft sign-in: the account or session could not be saved:", err instanceof Error ? err.message : err);
+    return failWith("Microsoft sign-in could not be completed. Try again, or use your password.");
   }
-  if (!userId) return failWith(failure);
 
-  const admin = getAdminClient();
-  const access = admin ? await loadManageAccess(admin, userId) : null;
-  if (access && canEnterResults(access)) {
+  let mayManage = false;
+  try {
+    mayManage = canEnterResults(await loadManageAccess(userId));
+  } catch {
+    mayManage = false;
+  }
+  if (mayManage) {
     redirect(next);
   }
   // Signed in, but no role yet: the sign-in page explains the view-only state.

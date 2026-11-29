@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { sendWeeklyDigest } from "@/lib/digest";
 import { requireSuperAdmin } from "@/lib/manage-access";
-import { getAdminClient } from "@/lib/supabase-admin";
+import { deleteRows } from "@/lib/db";
 
 function isRedirectError(err: unknown): boolean {
   return (
@@ -50,14 +50,15 @@ export async function removeSubscriber(formData: FormData) {
     redirect("/manage/subscriptions?err=" + encodeURIComponent("Missing subscriber id."));
   }
 
-  const admin = getAdminClient();
-  if (!admin) {
-    redirect("/manage/subscriptions?err=" + encodeURIComponent("Service role is not configured."));
+  let error: string | null = null;
+  try {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) error = "Unknown subscriber.";
+    else await deleteRows("digest_subscriptions", { id });
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
   }
-
-  const { error } = await admin.from("digest_subscriptions").delete().eq("id", id);
   if (error) {
-    redirect("/manage/subscriptions?err=" + encodeURIComponent(error.message));
+    redirect("/manage/subscriptions?err=" + encodeURIComponent(error));
   }
 
   redirect("/manage/subscriptions?msg=" + encodeURIComponent("Subscriber removed."));

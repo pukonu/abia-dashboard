@@ -1,57 +1,57 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { getAdminClient } from "@/lib/supabase-admin";
+import { dbErrorMessage, queryOne, upsertRow } from "@/lib/db";
 import { nextAutoBuildId } from "@/lib/pwa-build-id";
 import { requireSuperAdmin } from "@/lib/manage-access";
 
-function isRedirectError(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "digest" in err &&
-    typeof (err as { digest?: unknown }).digest === "string" &&
-    String((err as { digest: string }).digest).startsWith("NEXT_REDIRECT")
-  );
-}
+const PAGE = "/manage/pwa-release";
 
 function cleanBuild(raw: FormDataEntryValue | null): string | null {
   const value = String(raw ?? "").trim();
   return value.length > 0 ? value : null;
 }
 
-export async function savePwaReleaseConfig(formData: FormData) {
-  await requireSuperAdmin("/manage/pwa-release");
+function fail(message: string): never {
+  redirect(`${PAGE}?err=${encodeURIComponent(message)}`);
+}
 
-  const admin = getAdminClient();
-  if (!admin) {
-    redirect(
-      "/manage/pwa-release?err=" + encodeURIComponent("Service role is not configured.")
-    );
+function done(message: string): never {
+  redirect(`${PAGE}?msg=${encodeURIComponent(message)}`);
+}
+
+/** Writes columns of the single settings row (id "default"), creating it when missing. */
+async function saveConfig(changes: Record<string, unknown>): Promise<string | null> {
+  try {
+    await upsertRow("pwa_release_config", { id: "default", ...changes, updated_at: new Date().toISOString() }, ["id"]);
+    return null;
+  } catch (err) {
+    return dbErrorMessage(err);
   }
+}
 
-  const payload = {
-    id: "default",
+type Current = { latest_build: string | null; message: string | null };
+
+async function currentConfig(): Promise<{ row: Current | null } | { error: string }> {
+  try {
+    return { row: await queryOne<Current>("select latest_build, message from pwa_release_config where id = 'default'") };
+  } catch (err) {
+    return { error: dbErrorMessage(err) };
+  }
+}
+
+export async function savePwaReleaseConfig(formData: FormData) {
+  await requireSuperAdmin(PAGE);
+  const error = await saveConfig({
     min_client_build: cleanBuild(formData.get("min_client_build")),
     latest_build: cleanBuild(formData.get("latest_build")),
     force_reload: formData.get("force_reload") === "on",
     force_reinstall: formData.get("force_reinstall") === "on",
     message: cleanBuild(formData.get("message")),
     effective_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  };
-
-  try {
-    const { error } = await admin.from("pwa_release_config").upsert(payload, { onConflict: "id" });
-    if (error) {
-      redirect("/manage/pwa-release?err=" + encodeURIComponent(error.message));
-    }
-    redirect("/manage/pwa-release?msg=" + encodeURIComponent("PWA release settings saved."));
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    const message = err instanceof Error ? err.message : "Failed to save.";
-    redirect("/manage/pwa-release?err=" + encodeURIComponent(message));
-  }
+  });
+  if (error) fail(error);
+  done("PWA release settings saved.");
 }
 
 /**
@@ -59,168 +59,66 @@ export async function savePwaReleaseConfig(formData: FormData) {
  * and require clients to reload. No manual build ID needed.
  */
 export async function publishAutoPwaUpdate(formData: FormData) {
-  await requireSuperAdmin("/manage/pwa-release");
+  await requireSuperAdmin(PAGE);
+  const current = await currentConfig();
+  if ("error" in current) fail(current.error);
 
-  const admin = getAdminClient();
-  if (!admin) {
-    redirect(
-      "/manage/pwa-release?err=" + encodeURIComponent("Service role is not configured.")
-    );
-  }
-
-  const { data, error } = await admin
-    .from("pwa_release_config")
-    .select("latest_build, message")
-    .eq("id", "default")
-    .maybeSingle();
-
-  if (error) {
-    redirect("/manage/pwa-release?err=" + encodeURIComponent(error.message));
-  }
-
-  const buildId = nextAutoBuildId(data?.latest_build ?? null);
+  const buildId = nextAutoBuildId(current.row?.latest_build ?? null);
   const message =
     cleanBuild(formData.get("message")) ??
-    (typeof data?.message === "string" && data.message.trim() ? data.message.trim() : null) ??
+    (typeof current.row?.message === "string" && current.row.message.trim() ? current.row.message.trim() : null) ??
     "A new version of the Abia Dashboard is ready. Tap Update to reload.";
 
-  const { error: upErr } = await admin.from("pwa_release_config").upsert(
-    {
-      id: "default",
-      min_client_build: buildId,
-      latest_build: buildId,
-      force_reload: true,
-      force_reinstall: false,
-      message,
-      effective_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "id" }
-  );
-
-  if (upErr) {
-    redirect("/manage/pwa-release?err=" + encodeURIComponent(upErr.message));
-  }
-
-  redirect(
-    "/manage/pwa-release?msg=" +
-      encodeURIComponent(`Update published · build ${buildId} · force reload on.`)
-  );
+  const error = await saveConfig({
+    min_client_build: buildId,
+    latest_build: buildId,
+    force_reload: true,
+    force_reinstall: false,
+    message,
+    effective_at: new Date().toISOString(),
+  });
+  if (error) fail(error);
+  done(`Update published · build ${buildId} · force reload on.`);
 }
 
 /** Convenience: require reload for anyone below the latest build stamp. */
 export async function forceReloadToLatest() {
-  await requireSuperAdmin("/manage/pwa-release");
+  await requireSuperAdmin(PAGE);
+  const current = await currentConfig();
+  if ("error" in current) fail(current.error);
 
-  const admin = getAdminClient();
-  if (!admin) {
-    redirect(
-      "/manage/pwa-release?err=" + encodeURIComponent("Service role is not configured.")
-    );
-  }
-
-  const { data, error } = await admin
-    .from("pwa_release_config")
-    .select("latest_build")
-    .eq("id", "default")
-    .maybeSingle();
-
-  if (error) {
-    redirect("/manage/pwa-release?err=" + encodeURIComponent(error.message));
-  }
-
-  const latest = data?.latest_build?.trim();
+  const latest = current.row?.latest_build?.trim();
   if (!latest) {
-    redirect(
-      "/manage/pwa-release?err=" +
-        encodeURIComponent(
-          "No build stamp yet — use “Publish update now” to auto-create one, or save a Latest build first."
-        )
-    );
+    fail("No build stamp yet — use “Publish update now” to auto-create one, or save a Latest build first.");
   }
 
-  const { error: upErr } = await admin.from("pwa_release_config").upsert(
-    {
-      id: "default",
-      min_client_build: latest,
-      latest_build: latest,
-      force_reload: true,
-      force_reinstall: false,
-      effective_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "id" }
-  );
-
-  if (upErr) {
-    redirect("/manage/pwa-release?err=" + encodeURIComponent(upErr.message));
-  }
-
-  redirect(
-    "/manage/pwa-release?msg=" +
-      encodeURIComponent(`Force reload enabled for builds older than ${latest}.`)
-  );
+  const error = await saveConfig({
+    min_client_build: latest,
+    latest_build: latest,
+    force_reload: true,
+    force_reinstall: false,
+    effective_at: new Date().toISOString(),
+  });
+  if (error) fail(error);
+  done(`Force reload enabled for builds older than ${latest}.`);
 }
 
 export async function clearForceFlags() {
-  await requireSuperAdmin("/manage/pwa-release");
-
-  const admin = getAdminClient();
-  if (!admin) {
-    redirect(
-      "/manage/pwa-release?err=" + encodeURIComponent("Service role is not configured.")
-    );
-  }
-
-  const { error } = await admin
-    .from("pwa_release_config")
-    .update({
-      force_reload: false,
-      force_reinstall: false,
-      min_client_build: null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", "default");
-
-  if (error) {
-    redirect("/manage/pwa-release?err=" + encodeURIComponent(error.message));
-  }
-
-  redirect("/manage/pwa-release?msg=" + encodeURIComponent("Force flags cleared."));
+  await requireSuperAdmin(PAGE);
+  const error = await saveConfig({ force_reload: false, force_reinstall: false, min_client_build: null });
+  if (error) fail(error);
+  done("Force flags cleared.");
 }
 
 export async function saveMaintenanceGate(formData: FormData) {
-  await requireSuperAdmin("/manage/pwa-release");
-  const admin = getAdminClient();
-  if (!admin) {
-    redirect(
-      "/manage/pwa-release?err=" + encodeURIComponent("Service role is not configured.")
-    );
-  }
-
+  await requireSuperAdmin(PAGE);
   const active = formData.get("maintenance_active") === "on";
   const message = cleanBuild(formData.get("maintenance_message"));
   if (active && !message) {
-    redirect(
-      "/manage/pwa-release?err=" +
-        encodeURIComponent("Add the message users should see before enabling maintenance mode.")
-    );
+    fail("Add the message users should see before enabling maintenance mode.");
   }
 
-  const { error } = await admin
-    .from("pwa_release_config")
-    .upsert(
-      {
-        id: "default",
-        maintenance_active: active,
-        maintenance_message: active ? message : null,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "id" }
-    );
-  if (error) redirect("/manage/pwa-release?err=" + encodeURIComponent(error.message));
-  redirect(
-    "/manage/pwa-release?msg=" +
-      encodeURIComponent(active ? "Maintenance mode enabled." : "Maintenance mode disabled.")
-  );
+  const error = await saveConfig({ maintenance_active: active, maintenance_message: active ? message : null });
+  if (error) fail(error);
+  done(active ? "Maintenance mode enabled." : "Maintenance mode disabled.");
 }

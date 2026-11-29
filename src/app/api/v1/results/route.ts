@@ -1,11 +1,11 @@
 import { revalidatePath } from "next/cache";
 import { authenticateApiKey } from "@/lib/api-keys";
 import { apiError, apiJson, apiOptions } from "@/lib/api-http";
+import { isDatabaseConfigured, query } from "@/lib/db";
 import { resultLocationError } from "@/lib/indicator-collection";
 import { indicatorFrequency } from "@/lib/indicator-frequency";
 import { canEnterResults, resultWriteChecker } from "@/lib/manage-access";
 import { ensurePeriodRow, indicatorValueError, upsertResult } from "@/lib/result-store";
-import { getAdminClient } from "@/lib/supabase-admin";
 import { periodBoundsForDate } from "@/lib/time-period";
 import type { CollectedAt, Frequency } from "@/lib/types";
 
@@ -80,12 +80,11 @@ export function GET() {
 }
 
 export async function POST(request: Request) {
-  const admin = getAdminClient();
-  if (!admin) {
+  if (!isDatabaseConfigured()) {
     return apiError(503, "publishing_not_enabled", "The publishing API is not configured on this server.");
   }
 
-  const auth = await authenticateApiKey(request, admin);
+  const auth = await authenticateApiKey(request);
   if (!auth.ok) return apiError(auth.status, auth.code, auth.message);
   const { caller } = auth;
   if (!canEnterResults(caller.access)) {
@@ -116,26 +115,43 @@ export async function POST(request: Request) {
   const facilityIds = ids("facility_id");
   const lgaIds = ids("lga_id");
 
-  const [indicators, facilities, lgas] = await Promise.all([
-    indicatorIds.length
-      ? admin
-          .from("indicators")
-          .select("id, name, collected_at, indicator_scope, value_type, score_options, description, unit, frequency")
-          .in("id", indicatorIds)
-      : Promise.resolve({ data: [], error: null }),
-    facilityIds.length
-      ? admin.from("entities").select("id").in("id", facilityIds)
-      : Promise.resolve({ data: [], error: null }),
-    lgaIds.length ? admin.from("lgas").select("id").in("id", lgaIds) : Promise.resolve({ data: [], error: null }),
-  ]);
-  if (indicators.error || facilities.error || lgas.error) {
+  type IndicatorRow = {
+    id: string;
+    name: string;
+    collected_at: string | null;
+    indicator_scope: string | null;
+    value_type: string | null;
+    score_options: unknown;
+    description: string | null;
+    unit: string | null;
+    frequency: string | null;
+  };
+  let indicatorById: Map<string, IndicatorRow>;
+  let knownFacilities: Set<string>;
+  let knownLgas: Set<string>;
+  try {
+    const [indicators, facilities, lgas] = await Promise.all([
+      indicatorIds.length
+        ? query<IndicatorRow>(
+            `select id, name, collected_at, indicator_scope, value_type, score_options, description, unit, frequency
+               from indicators where id = any($1::uuid[])`,
+            [indicatorIds]
+          )
+        : Promise.resolve([]),
+      facilityIds.length
+        ? query<{ id: string }>("select id from entities where id = any($1::uuid[])", [facilityIds])
+        : Promise.resolve([]),
+      lgaIds.length ? query<{ id: string }>("select id from lgas where id = any($1::uuid[])", [lgaIds]) : Promise.resolve([]),
+    ]);
+    indicatorById = new Map(indicators.map((row) => [row.id, row]));
+    knownFacilities = new Set(facilities.map((row) => row.id));
+    knownLgas = new Set(lgas.map((row) => row.id));
+  } catch (err) {
+    console.error("Publishing API lookup failed:", err instanceof Error ? err.message : err);
     return apiError(500, "server_error", "The request could not be checked against the dashboard's records.");
   }
-  const indicatorById = new Map((indicators.data ?? []).map((row) => [row.id as string, row]));
-  const knownFacilities = new Set((facilities.data ?? []).map((row) => row.id as string));
-  const knownLgas = new Set((lgas.data ?? []).map((row) => row.id as string));
 
-  const canWrite = resultWriteChecker(admin, caller.access);
+  const canWrite = resultWriteChecker(caller.access);
   const enteredBy = `${caller.keyName} (API)`;
   const outcomes: ItemOutcome[] = [];
   let saved = 0;
@@ -184,7 +200,7 @@ export async function POST(request: Request) {
 
     const placement = resultLocationError(
       {
-        name: indicator.name as string,
+        name: indicator.name,
         collected_at: (indicator.collected_at ?? undefined) as CollectedAt | undefined,
         indicator_scope: (indicator.indicator_scope ?? undefined) as "state" | "entity" | undefined,
       },
@@ -199,7 +215,14 @@ export async function POST(request: Request) {
       reject("invalid_value", valueError);
       continue;
     }
-    if (!(await canWrite({ indicatorId, entityId: facilityId, lgaId }))) {
+    let allowed: boolean;
+    try {
+      allowed = await canWrite({ indicatorId, entityId: facilityId, lgaId });
+    } catch {
+      reject("server_error", "The key's permissions could not be checked. Try again.");
+      continue;
+    }
+    if (!allowed) {
       reject("not_allowed", "This API key is not allowed to publish results for this indicator at this location.");
       continue;
     }
@@ -213,12 +236,12 @@ export async function POST(request: Request) {
       continue;
     }
 
-    const periodRow = await ensurePeriodRow(admin, frequency, isoDate);
+    const periodRow = await ensurePeriodRow(frequency, isoDate);
     if ("error" in periodRow) {
       reject("server_error", "The reporting period could not be prepared. Try again.");
       continue;
     }
-    const result = await upsertResult(admin, {
+    const result = await upsertResult({
       indicator_id: indicatorId,
       time_period_id: periodRow.id,
       entity_id: facilityId,

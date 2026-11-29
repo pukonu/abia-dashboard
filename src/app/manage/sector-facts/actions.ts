@@ -2,17 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { getAdminClient } from "@/lib/supabase-admin";
+import { dbErrorMessage, deleteRows, insertRow } from "@/lib/db";
 import { requireSuperAdmin } from "@/lib/manage-access";
 
-async function requireAdmin(backTo: string): Promise<SupabaseClient> {
-  await requireSuperAdmin(backTo);
-  const admin = getAdminClient();
-  if (!admin) {
-    redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — writes are disabled.")}`);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Runs a write and returns its error message, so redirects stay outside the try. */
+async function attempt(write: () => Promise<unknown>): Promise<string | null> {
+  try {
+    await write();
+    return null;
+  } catch (err) {
+    return dbErrorMessage(err);
   }
-  return admin;
 }
 
 function strOrNull(value: FormDataEntryValue | null): string | null {
@@ -37,7 +39,7 @@ function fail(backTo: string, message: string): never {
 
 export async function createSectorFact(formData: FormData) {
   const backTo = "/manage/sector-facts";
-  const admin = await requireAdmin(backTo);
+  await requireSuperAdmin(backTo);
   const sectorId = strOrNull(formData.get("sector_id"));
   const label = strOrNull(formData.get("label"));
   const value = strOrNull(formData.get("value"));
@@ -45,24 +47,28 @@ export async function createSectorFact(formData: FormData) {
   if (!label) fail(backTo, "Label is required.");
   if (!value) fail(backTo, "Value is required.");
 
-  const { error } = await admin.from("sector_facts").insert({
-    sector_id: sectorId,
-    label,
-    value,
-    caption: strOrNull(formData.get("caption")),
-    source: strOrNull(formData.get("source")),
-    sort_order: numOrZero(formData.get("sort_order")),
-  });
-  if (error) fail(backTo, `Could not save sector fact: ${error.message}`);
+  if (!UUID.test(sectorId)) fail(backTo, "Pick a sector.");
+
+  const error = await attempt(() =>
+    insertRow("sector_facts", {
+      sector_id: sectorId,
+      label,
+      value,
+      caption: strOrNull(formData.get("caption")),
+      source: strOrNull(formData.get("source")),
+      sort_order: numOrZero(formData.get("sort_order")),
+    })
+  );
+  if (error) fail(backTo, `Could not save sector fact: ${error}`);
   done(backTo, "Sector fact saved.");
 }
 
 export async function deleteSectorFact(formData: FormData) {
   const backTo = "/manage/sector-facts";
-  const admin = await requireAdmin(backTo);
+  await requireSuperAdmin(backTo);
   const id = strOrNull(formData.get("id"));
-  if (!id) fail(backTo, "Missing sector fact id.");
-  const { error } = await admin.from("sector_facts").delete().eq("id", id);
-  if (error) fail(backTo, `Could not delete sector fact: ${error.message}`);
+  if (!id || !UUID.test(id)) fail(backTo, "Missing sector fact id.");
+  const error = await attempt(() => deleteRows("sector_facts", { id }));
+  if (error) fail(backTo, `Could not delete sector fact: ${error}`);
   done(backTo, "Sector fact deleted.");
 }

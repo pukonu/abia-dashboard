@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { Pool, types, type PoolConfig, type QueryResultRow } from "pg";
+import { Pool, types, type PoolClient, type PoolConfig, type QueryResultRow } from "pg";
 
 /**
  * Server-side Postgres access (the dashboard's database on RDS). Never import
@@ -79,21 +79,165 @@ export function getPool(): Pool {
   return globalForDb.abiaPool;
 }
 
+type Queryable = Pick<PoolClient, "query">;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 
-export async function query<T extends QueryResultRow = Row>(text: string, params: unknown[] = []): Promise<T[]> {
-  const result = await getPool().query<T>(text, params);
+export async function query<T extends QueryResultRow = Row>(
+  text: string,
+  params: unknown[] = [],
+  db: Queryable = getPool()
+): Promise<T[]> {
+  const result = await db.query<T>(text, params);
   return result.rows;
 }
 
-export async function queryOne<T extends QueryResultRow = Row>(text: string, params: unknown[] = []): Promise<T | null> {
-  const rows = await query<T>(text, params);
+export async function queryOne<T extends QueryResultRow = Row>(
+  text: string,
+  params: unknown[] = [],
+  db: Queryable = getPool()
+): Promise<T | null> {
+  const rows = await query<T>(text, params, db);
   return rows[0] ?? null;
 }
 
-/** True when a query failed because a table or column from a newer migration is missing. */
+export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    const result = await fn(client);
+    await client.query("commit");
+    return result;
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/** Error message for UI flashes (keeps Postgres' own wording). */
+export function dbErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** True when a query failed because a table/column from a newer migration is missing. */
 export function isMissingRelationError(err: unknown): boolean {
   const code = (err as { code?: string } | null)?.code;
   return code === "42P01" || code === "42703";
+}
+
+/* ------------------------------------------------------------------ */
+/* Row helpers for the manage console's generic table forms            */
+/* ------------------------------------------------------------------ */
+
+const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
+
+export function ident(name: string): string {
+  if (!IDENTIFIER.test(name)) throw new Error(`Invalid SQL identifier: ${name}`);
+  return `"${name}"`;
+}
+
+const jsonColumnCache = new Map<string, Promise<Set<string>>>();
+
+/** json/jsonb columns of a table: their values are sent as JSON text, not Postgres arrays. */
+function jsonColumns(table: string, db: Queryable): Promise<Set<string>> {
+  let cached = jsonColumnCache.get(table);
+  if (!cached) {
+    cached = query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+        where table_schema = current_schema() and table_name = $1 and data_type in ('json', 'jsonb')`,
+      [table],
+      db
+    ).then((rows) => new Set(rows.map((r) => r.column_name)));
+    cached.catch(() => jsonColumnCache.delete(table));
+    jsonColumnCache.set(table, cached);
+  }
+  return cached;
+}
+
+async function encodeValues(table: string, row: Row, db: Queryable): Promise<[string[], unknown[]]> {
+  const json = await jsonColumns(table, db);
+  const columns = Object.keys(row).filter((key) => row[key] !== undefined);
+  const values = columns.map((column) => {
+    const value = row[column];
+    return json.has(column) && value !== null ? JSON.stringify(value) : value;
+  });
+  return [columns, values];
+}
+
+function whereClause(where: Row, offset: number): [string, unknown[]] {
+  const parts: string[] = [];
+  const params: unknown[] = [];
+  for (const [column, value] of Object.entries(where)) {
+    if (value === null) {
+      parts.push(`${ident(column)} is null`);
+    } else {
+      params.push(value);
+      parts.push(`${ident(column)} = $${offset + params.length}`);
+    }
+  }
+  if (!parts.length) throw new Error("Refusing to run an unfiltered update/delete.");
+  return [parts.join(" and "), params];
+}
+
+export async function insertRow<T extends QueryResultRow = Row>(
+  table: string,
+  row: Row,
+  db: Queryable = getPool()
+): Promise<T> {
+  const [columns, values] = await encodeValues(table, row, db);
+  const placeholders = values.map((_, i) => `$${i + 1}`);
+  const sql = columns.length
+    ? `insert into ${ident(table)} (${columns.map(ident).join(", ")}) values (${placeholders.join(", ")}) returning *`
+    : `insert into ${ident(table)} default values returning *`;
+  const rows = await query<T>(sql, values, db);
+  return rows[0];
+}
+
+/** Insert, or update the given columns when `conflictColumns` already match a row. */
+export async function upsertRow<T extends QueryResultRow = Row>(
+  table: string,
+  row: Row,
+  conflictColumns: string[],
+  db: Queryable = getPool()
+): Promise<T> {
+  const [columns, values] = await encodeValues(table, row, db);
+  const placeholders = values.map((_, i) => `$${i + 1}`);
+  const updates = columns
+    .filter((column) => !conflictColumns.includes(column))
+    .map((column) => `${ident(column)} = excluded.${ident(column)}`);
+  const onConflict = updates.length ? `do update set ${updates.join(", ")}` : "do nothing";
+  const rows = await query<T>(
+    `insert into ${ident(table)} (${columns.map(ident).join(", ")}) values (${placeholders.join(", ")})
+     on conflict (${conflictColumns.map(ident).join(", ")}) ${onConflict} returning *`,
+    values,
+    db
+  );
+  return rows[0];
+}
+
+/** Updates matching rows; a null in `where` matches IS NULL. Returns the updated rows. */
+export async function updateRows<T extends QueryResultRow = Row>(
+  table: string,
+  changes: Row,
+  where: Row,
+  db: Queryable = getPool()
+): Promise<T[]> {
+  const [columns, values] = await encodeValues(table, changes, db);
+  if (!columns.length) return [];
+  const sets = columns.map((column, i) => `${ident(column)} = $${i + 1}`);
+  const [filter, filterParams] = whereClause(where, values.length);
+  return query<T>(
+    `update ${ident(table)} set ${sets.join(", ")} where ${filter} returning *`,
+    [...values, ...filterParams],
+    db
+  );
+}
+
+export async function deleteRows(table: string, where: Row, db: Queryable = getPool()): Promise<number> {
+  const [filter, params] = whereClause(where, 0);
+  const result = await db.query(`delete from ${ident(table)} where ${filter}`, params);
+  return result.rowCount ?? 0;
 }

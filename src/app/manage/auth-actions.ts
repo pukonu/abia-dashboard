@@ -3,63 +3,63 @@
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import {
+  countUsers,
+  createUser,
+  deleteUser,
+  isAuthConfigured,
+  setUserPassword,
+  signInWithPassword,
+  signOut,
+  startWebSession,
+} from "@/lib/auth";
+import { withTransaction } from "@/lib/db";
 import { requireSuperAdmin } from "@/lib/manage-access";
 import {
   beginSsoFlow,
   encodeSsoFlow,
   getMicrosoftSsoConfig,
-  MICROSOFT_PROVIDER,
   SSO_CALLBACK_PATH,
   SSO_FLOW_COOKIE,
   SSO_FLOW_MAX_AGE_SECONDS,
 } from "@/lib/microsoft-sso";
 import { safeManagePath } from "@/lib/safe-next";
-import { createServerSupabase, isAuthConfigured } from "@/lib/supabase-auth";
-import { getAdminClient } from "@/lib/supabase-admin";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
 
 function asString(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** Passwords typed into these forms have always had surrounding spaces removed; keep that so existing ones still match. */
+function asPassword(value: FormDataEntryValue | null): string {
+  return asString(value);
+}
+
 export async function signInManageUser(formData: FormData) {
   const next = safeManagePath(asString(formData.get("next")));
   const email = asString(formData.get("email"));
-  const password = asString(formData.get("password"));
+  const password = asPassword(formData.get("password"));
   if (!email || !password) {
     redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent("Email and password are required.")}`);
   }
 
+  let result: Awaited<ReturnType<typeof signInWithPassword>>;
   try {
-    const supabase = await createServerSupabase();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
-      redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(error.message)}`);
-    }
+    result = await signInWithPassword(email, password);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not sign in.";
-    redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(message)}`);
+    console.error("Sign-in failed:", errorMessage(error));
+    result = { error: "Could not sign in. Try again shortly." };
+  }
+  if ("error" in result) {
+    redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(result.error)}`);
   }
 
   redirect(next);
-}
-
-/**
- * Asks Supabase Auth whether its Microsoft (Azure) provider is switched on.
- * Returns null when the auth service cannot be reached.
- */
-async function isMicrosoftProviderEnabled(): Promise<boolean | null> {
-  try {
-    const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/settings`, {
-      headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) return null;
-    const settings = (await response.json()) as { external?: Record<string, unknown> };
-    return settings.external?.[MICROSOFT_PROVIDER] === true;
-  } catch {
-    return null;
-  }
 }
 
 /** Origin of the site as the browser sees it, for the address Microsoft sends people back to. */
@@ -100,14 +100,6 @@ export async function signInWithMicrosoft(formData: FormData) {
   if (!isAuthConfigured() || !config) {
     redirect(backWith("Microsoft sign-in is not set up for this site yet. Use your email and password."));
   }
-  // Checked first so nobody is sent to Microsoft only to be refused on the way back.
-  const enabled = await isMicrosoftProviderEnabled();
-  if (enabled === null) {
-    redirect(backWith("The sign-in service could not be reached. Try again shortly, or use your email and password."));
-  }
-  if (!enabled) {
-    redirect(backWith("Microsoft sign-in is not switched on yet. Use your email and password, or ask the administrator to enable it."));
-  }
   const origin = await siteOrigin();
   if (!origin) {
     redirect(backWith("Could not work out this site's address to start Microsoft sign-in."));
@@ -126,78 +118,93 @@ export async function signInWithMicrosoft(formData: FormData) {
 }
 
 export async function signOutManageUser() {
-  const supabase = await createServerSupabase();
-  await supabase.auth.signOut();
+  await signOut();
   redirect("/login?msg=" + encodeURIComponent("Signed out."));
 }
 
+/**
+ * First-user setup on /login: only while there is no account at all. The
+ * account it creates is the Super Admin.
+ */
 export async function bootstrapManageUser(formData: FormData) {
   const next = safeManagePath(asString(formData.get("next")));
-  const admin = getAdminClient();
-  if (!admin) {
-    redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — first-user setup is unavailable.")}`);
-  }
-
-  const existing = await admin.auth.admin.listUsers({ page: 1, perPage: 1 });
-  if (existing.error) {
-    redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(existing.error.message)}`);
-  }
-  if ((existing.data?.users ?? []).length > 0) {
-    redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent("A manage user already exists. Please sign in instead.")}`);
+  const backWith = (message: string) => `/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(message)}`;
+  if (!isAuthConfigured()) {
+    redirect(backWith("The database is not configured, so first-user setup is unavailable."));
   }
 
   const email = asString(formData.get("email"));
-  const password = asString(formData.get("password"));
+  const password = asPassword(formData.get("password"));
   if (!email || !password) {
-    redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent("Email and password are required.")}`);
+    redirect(backWith("Email and password are required."));
   }
 
-  const created = await admin.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
-  });
-  if (created.error) {
-    redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(created.error.message)}`);
+  let outcome: { userId: string } | { error: string };
+  try {
+    if ((await countUsers()) > 0) {
+      outcome = { error: "A manage user already exists. Please sign in instead." };
+    } else {
+      const created = await createUser(email, password);
+      if ("error" in created) {
+        outcome = created;
+      } else {
+        // The first account is the Super Admin; without a role row it would be a Guest.
+        // Two people racing through this form: only the earliest account gets the role.
+        const granted = await withTransaction(async (db) => {
+          const first = await db.query<{ id: string }>("select id from app_users order by created_at, id limit 1");
+          if (first.rows[0]?.id !== created.user.id) return false;
+          await db.query(
+            `insert into manage_user_roles (user_id, role, updated_at) values ($1, 'super_admin', now())
+             on conflict (user_id) do update set role = excluded.role, updated_at = excluded.updated_at`,
+            [created.user.id]
+          );
+          return true;
+        });
+        if (!granted) {
+          await deleteUser(created.user.id);
+          outcome = { error: "A manage user already exists. Please sign in instead." };
+        } else {
+          outcome = { userId: created.user.id };
+        }
+      }
+    }
+  } catch (err) {
+    console.error("First-user setup failed:", errorMessage(err));
+    outcome = { error: "The first account could not be created. Check the database connection and try again." };
   }
-  // The first account is the Super Admin; without a role row it would be a Guest.
-  const granted = await admin
-    .from("manage_user_roles")
-    .upsert({ user_id: created.data.user.id, role: "super_admin", updated_at: new Date().toISOString() }, { onConflict: "user_id" });
-  if (granted.error) {
-    redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(`Account created, but its Super Admin role could not be saved: ${granted.error.message}`)}`);
-  }
+  if ("error" in outcome) redirect(backWith(outcome.error));
 
-  const supabase = await createServerSupabase();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) {
-    redirect(`/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(error.message)}`);
+  let signedIn = true;
+  try {
+    await startWebSession(outcome.userId);
+  } catch (err) {
+    console.error("First-user setup: sign-in failed:", errorMessage(err));
+    signedIn = false;
   }
-
+  if (!signedIn) redirect(backWith("The account was created. Sign in with it now."));
   redirect(next);
 }
 
 export async function createManageUser(formData: FormData) {
   const backTo = "/manage/users";
   await requireSuperAdmin(backTo);
-  const admin = getAdminClient();
-  if (!admin) redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — user management is disabled.")}`);
 
   const email = asString(formData.get("email"));
-  const password = asString(formData.get("password"));
+  const password = asPassword(formData.get("password"));
   if (!email || !password) {
     redirect(`${backTo}?err=${encodeURIComponent("Email and password are required.")}`);
   }
 
-  const { data: created, error } = await admin.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
-  });
-  if (error) {
-    redirect(`${backTo}?err=${encodeURIComponent(error.message)}`);
+  let created: Awaited<ReturnType<typeof createUser>>;
+  try {
+    created = await createUser(email, password);
+  } catch (err) {
+    created = { error: `Could not create the user: ${errorMessage(err)}` };
   }
-  const access = await saveUserAccess(admin, created.user.id, formData);
+  if ("error" in created) {
+    redirect(`${backTo}?err=${encodeURIComponent(created.error)}`);
+  }
+  const access = await saveUserAccess(created.user.id, formData);
   revalidatePath("/manage/users");
   redirect(
     access.error
@@ -209,39 +216,36 @@ export async function createManageUser(formData: FormData) {
 const ROLES = new Set(["super_admin", "data_analyst", "mda_admin", "lga_officer", "guest"]);
 
 /**
- * Writes a user's role and MDA / LGA assignments, which the database's
- * capture policies use to decide what the PWA and native app may save.
+ * Writes a user's role and MDA / LGA assignments in one transaction. They
+ * decide what the account may save in Manage, through an API key, and from
+ * the PWA and the native app.
  */
-async function saveUserAccess(
-  admin: NonNullable<ReturnType<typeof getAdminClient>>,
-  userId: string,
-  formData: FormData
-): Promise<{ error?: string }> {
+async function saveUserAccess(userId: string, formData: FormData): Promise<{ error?: string }> {
   const roleRaw = asString(formData.get("role"));
   const role = ROLES.has(roleRaw) ? roleRaw : "guest";
-  const mdaIds = formData.getAll("mda_ids").map(String).filter(Boolean);
-  const lgaIds = formData.getAll("lga_ids").map(String).filter(Boolean);
+  const mdaIds = [...new Set(formData.getAll("mda_ids").map(String).filter(Boolean))];
+  const lgaIds = [...new Set(formData.getAll("lga_ids").map(String).filter(Boolean))];
+  if (!UUID.test(userId)) return { error: "Unknown user." };
+  if (![...mdaIds, ...lgaIds].every((id) => UUID.test(id))) return { error: "Choose MDAs and LGAs from the lists." };
 
-  const roleSave = await admin
-    .from("manage_user_roles")
-    .upsert({ user_id: userId, role, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
-  if (roleSave.error) return { error: roleSave.error.message };
-
-  const mdaClear = await admin.from("manage_user_mdas").delete().eq("user_id", userId);
-  if (mdaClear.error) return { error: mdaClear.error.message };
-  if (mdaIds.length) {
-    const mdaSave = await admin.from("manage_user_mdas").insert(mdaIds.map((mda_id) => ({ user_id: userId, mda_id })));
-    if (mdaSave.error) return { error: mdaSave.error.message };
-  }
-
-  const lgaClear = await admin.from("manage_user_lgas").delete().eq("user_id", userId);
-  if (lgaClear.error) {
-    // Older databases (before migration 18) have no LGA assignments.
-    return lgaIds.length ? { error: lgaClear.error.message } : {};
-  }
-  if (lgaIds.length) {
-    const lgaSave = await admin.from("manage_user_lgas").insert(lgaIds.map((lga_id) => ({ user_id: userId, lga_id })));
-    if (lgaSave.error) return { error: lgaSave.error.message };
+  try {
+    await withTransaction(async (db) => {
+      await db.query(
+        `insert into manage_user_roles (user_id, role, updated_at) values ($1, $2, now())
+         on conflict (user_id) do update set role = excluded.role, updated_at = excluded.updated_at`,
+        [userId, role]
+      );
+      await db.query("delete from manage_user_mdas where user_id = $1", [userId]);
+      if (mdaIds.length) {
+        await db.query("insert into manage_user_mdas (user_id, mda_id) select $1, unnest($2::uuid[])", [userId, mdaIds]);
+      }
+      await db.query("delete from manage_user_lgas where user_id = $1", [userId]);
+      if (lgaIds.length) {
+        await db.query("insert into manage_user_lgas (user_id, lga_id) select $1, unnest($2::uuid[])", [userId, lgaIds]);
+      }
+    });
+  } catch (err) {
+    return { error: errorMessage(err) };
   }
   return {};
 }
@@ -249,8 +253,6 @@ async function saveUserAccess(
 export async function updateManageUserAccess(formData: FormData) {
   const backTo = "/manage/users";
   const current = await requireSuperAdmin(backTo);
-  const admin = getAdminClient();
-  if (!admin) redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — user management is disabled.")}`);
 
   const userId = asString(formData.get("user_id"));
   if (!userId) redirect(`${backTo}?err=${encodeURIComponent("Missing user id.")}`);
@@ -258,7 +260,7 @@ export async function updateManageUserAccess(formData: FormData) {
   if (userId === current.userId && asString(formData.get("role")) !== "super_admin") {
     redirect(`${backTo}?err=${encodeURIComponent("You cannot remove your own Super Admin role. Ask another Super Admin to change it.")}`);
   }
-  const access = await saveUserAccess(admin, userId, formData);
+  const access = await saveUserAccess(userId, formData);
   revalidatePath("/manage/users");
   redirect(
     access.error
@@ -267,11 +269,37 @@ export async function updateManageUserAccess(formData: FormData) {
   );
 }
 
+/**
+ * A Super Admin sets or resets an account's password. The account is signed
+ * out everywhere; setting a password on a Microsoft-only account lets it sign
+ * in either way.
+ */
+export async function setManageUserPassword(formData: FormData) {
+  const backTo = "/manage/users";
+  const current = await requireSuperAdmin(backTo);
+
+  const userId = asString(formData.get("user_id"));
+  const password = asPassword(formData.get("password"));
+  if (!userId) redirect(`${backTo}?err=${encodeURIComponent("Missing user id.")}`);
+  if (!password) redirect(`${backTo}?err=${encodeURIComponent("Enter the new password.")}`);
+
+  let result: Awaited<ReturnType<typeof setUserPassword>>;
+  try {
+    result = await setUserPassword(userId, password);
+    // Resetting your own password ends your sessions too; start a fresh one.
+    if ("ok" in result && userId === current.userId) await startWebSession(userId);
+  } catch (err) {
+    result = { error: `Could not set the password: ${errorMessage(err)}` };
+  }
+  if ("error" in result) redirect(`${backTo}?err=${encodeURIComponent(result.error)}`);
+
+  revalidatePath("/manage/users");
+  redirect(`${backTo}?msg=${encodeURIComponent("Password set. The account has been signed out everywhere.")}`);
+}
+
 export async function deleteManageUser(formData: FormData) {
   const backTo = "/manage/users";
   const currentUser = await requireSuperAdmin(backTo);
-  const admin = getAdminClient();
-  if (!admin) redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — user management is disabled.")}`);
 
   const userId = asString(formData.get("user_id"));
   if (!userId) redirect(`${backTo}?err=${encodeURIComponent("Missing user id.")}`);
@@ -279,8 +307,13 @@ export async function deleteManageUser(formData: FormData) {
     redirect(`${backTo}?err=${encodeURIComponent("You cannot delete the user you are currently signed in as.")}`);
   }
 
-  const { error } = await admin.auth.admin.deleteUser(userId);
-  if (error) redirect(`${backTo}?err=${encodeURIComponent(error.message)}`);
+  let error: string | null = null;
+  try {
+    if (!(await deleteUser(userId))) error = "That user no longer exists.";
+  } catch (err) {
+    error = errorMessage(err);
+  }
+  if (error) redirect(`${backTo}?err=${encodeURIComponent(error)}`);
 
   revalidatePath("/manage/users");
   redirect(`${backTo}?msg=${encodeURIComponent("User deleted.")}`);

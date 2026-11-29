@@ -2,8 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { collectedAt, resultLocationError } from "@/lib/indicator-collection";
+import { getServerUser, userLabel } from "@/lib/auth";
+import { dbErrorMessage, deleteRows, insertRow, isDatabaseConfigured, query, queryOne, updateRows } from "@/lib/db";
+import { evidenceFileError } from "@/lib/evidence-storage";
+import { collectedAt } from "@/lib/indicator-collection";
 import { isFrequency } from "@/lib/indicator-frequency";
 import {
   parseLegacyScoreOptions,
@@ -20,51 +22,69 @@ import {
   type ResultLocation,
 } from "@/lib/manage-access";
 import { getDataset } from "@/lib/manage-config";
-import { ensurePeriodRow, indicatorValueError, upsertResult } from "@/lib/result-store";
-import { getServerUser } from "@/lib/supabase-auth";
-import { ensureEvidenceBucket, evidenceBucket, getAdminClient } from "@/lib/supabase-admin";
-import type { CollectedAt } from "@/lib/types";
+import {
+  ensurePeriodRow,
+  indicatorValueError,
+  loadIndicatorForWrite,
+  loadIndicatorsForWrite,
+  locationError,
+  periodFrequencyError,
+  storeEvidence,
+  upsertResult,
+  type IndicatorForWrite,
+} from "@/lib/result-store";
 import { isProvisionalPeriodId, provisionalStartDate } from "@/lib/time-period";
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-/** Signed in and a service-role client — plus the caller's role. */
-async function requireWriter(backTo: string): Promise<{ admin: SupabaseClient; access: ManageAccess }> {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DB_NOT_CONFIGURED = "The database is not configured (RDS_DATABASE_URL) — writes are disabled.";
+
+/** Signed in, with the database reachable — plus the caller's role. */
+async function requireWriter(backTo: string): Promise<ManageAccess> {
   const access = await getManageAccess();
   if (!access) {
     redirect(`/login?next=${encodeURIComponent(backTo)}`);
   }
-  const admin = getAdminClient();
-  if (!admin) {
-    redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — writes are disabled.")}`);
+  if (!isDatabaseConfigured()) {
+    redirect(`${backTo}?err=${encodeURIComponent(DB_NOT_CONFIGURED)}`);
   }
-  return { admin, access };
+  return access;
 }
 
 /** Framework datasets (sectors, indicators, facilities …): Super Admins only. */
-async function requireAdmin(backTo: string): Promise<SupabaseClient> {
-  const { admin, access } = await requireWriter(backTo);
+async function requireAdmin(backTo: string): Promise<void> {
+  const access = await requireWriter(backTo);
   if (!canManageFramework(access)) {
     redirect(`/manage/results?err=${encodeURIComponent(SUPER_ADMIN_ONLY)}`);
   }
-  return admin;
 }
 
 /** Result entry: any role except Guest; each result is then checked by location. */
 async function requireResultWriter(
   backTo: string
-): Promise<{ admin: SupabaseClient; canWrite: (location: ResultLocation) => Promise<boolean> }> {
-  const { admin, access } = await requireWriter(backTo);
+): Promise<{ canWrite: (location: ResultLocation) => Promise<boolean> }> {
+  const access = await requireWriter(backTo);
   if (!canEnterResults(access)) {
     redirect(`/?err=${encodeURIComponent("Your account has view-only access.")}`);
   }
-  return { admin, canWrite: resultWriteChecker(admin, access) };
+  const check = resultWriteChecker(access);
+  return {
+    // If the lookup itself fails, refuse: never write on an unchecked permission.
+    canWrite: async (location) => {
+      try {
+        return await check(location);
+      } catch (err) {
+        console.error("Could not check result access:", err instanceof Error ? err.message : err);
+        return false;
+      }
+    },
+  };
 }
 
 async function getInlineResultWriter(): Promise<{
-  admin?: SupabaseClient;
   canWrite?: (location: ResultLocation) => Promise<boolean>;
   error?: string;
 }> {
@@ -75,11 +95,23 @@ async function getInlineResultWriter(): Promise<{
   if (!canEnterResults(access)) {
     return { error: "Your account has view-only access." };
   }
-  const admin = getAdminClient();
-  if (!admin) {
-    return { error: "SUPABASE_SERVICE_ROLE_KEY is not set in .env — writes are disabled." };
+  if (!isDatabaseConfigured()) {
+    return { error: DB_NOT_CONFIGURED };
   }
-  return { admin, canWrite: resultWriteChecker(admin, access) };
+  return { canWrite: resultWriteChecker(access) };
+}
+
+/**
+ * Runs a database call and returns its value or its error message. `fail()`
+ * redirects by throwing, so it must never be called inside a try block; this
+ * keeps the try here and the redirect at the call site.
+ */
+async function attempt<T>(run: () => Promise<T>): Promise<{ value: T } | { error: string }> {
+  try {
+    return { value: await run() };
+  } catch (err) {
+    return { error: dbErrorMessage(err) };
+  }
 }
 
 function fail(backTo: string, message: string): never {
@@ -231,38 +263,47 @@ function normalizeFacilityPropertyRow(backTo: string, row: Record<string, unknow
  * apply to that type, checked against their definitions. Values of
  * properties that no longer apply are dropped.
  */
-async function facilityRowFields(
-  admin: SupabaseClient,
-  backTo: string,
-  formData: FormData
-): Promise<Record<string, unknown>> {
+async function facilityRowFields(backTo: string, formData: FormData): Promise<Record<string, unknown>> {
   const typeId = strOrNull(formData.get("facility_type_id"));
   if (!typeId) return { facility_type_id: null, properties: {} };
+  if (!UUID.test(typeId)) fail(backTo, "Choose a facility type from the list.");
 
-  const { data: type, error: typeError } = await admin
-    .from("facility_types")
-    .select("id, sector_id, name")
-    .eq("id", typeId)
-    .single();
-  if (typeError || !type) fail(backTo, "Choose a facility type from the list.");
+  const typeLookup = await attempt(() =>
+    queryOne<{ id: string; sector_id: string; name: string }>("select id, sector_id, name from facility_types where id = $1", [
+      typeId,
+    ])
+  );
+  if ("error" in typeLookup || !typeLookup.value) fail(backTo, "Choose a facility type from the list.");
+  const type = typeLookup.value;
 
   const mdaId = strOrNull(formData.get("mda_id"));
-  if (mdaId) {
-    const { data: mda } = await admin.from("mdas").select("sector_id").eq("id", mdaId).single();
-    if (mda && mda.sector_id !== type.sector_id) {
+  if (mdaId && UUID.test(mdaId)) {
+    const mda = await attempt(() => queryOne<{ sector_id: string }>("select sector_id from mdas where id = $1", [mdaId]));
+    if ("value" in mda && mda.value && mda.value.sector_id !== type.sector_id) {
       fail(backTo, "That facility type belongs to another sector than the chosen MDA.");
     }
   }
 
-  const { data: defs, error: defsError } = await admin
-    .from("facility_properties")
-    .select("key, label, kind, options, is_required, facility_type_id")
-    .eq("sector_id", type.sector_id);
-  if (defsError) fail(backTo, `Could not load facility properties: ${defsError.message}`);
+  type PropertyDef = {
+    key: string;
+    label: string;
+    kind: string;
+    options: unknown;
+    is_required: boolean;
+    facility_type_id: string | null;
+  };
+  const defsLookup = await attempt(() =>
+    query<PropertyDef>(
+      "select key, label, kind, options, is_required, facility_type_id from facility_properties where sector_id = $1",
+      [type.sector_id]
+    )
+  );
+  if ("error" in defsLookup) fail(backTo, `Could not load facility properties: ${defsLookup.error}`);
+  const defs = defsLookup.value;
 
   // A type-specific definition wins over a sector-wide one with the same key.
   const byKey = new Map<string, { key: string; label: string; kind: string; options: unknown; is_required: boolean }>();
-  for (const d of defs ?? []) {
+  for (const d of defs) {
     if (d.facility_type_id && d.facility_type_id !== type.id) continue;
     if (!d.facility_type_id && byKey.has(d.key)) continue;
     byKey.set(d.key, d);
@@ -306,7 +347,7 @@ export async function createRecord(slug: string, formData: FormData) {
   const backTo = resolveBack(formData, `/manage/${slug}`);
   const spec = getDataset(slug);
   if (!spec) fail("/manage", "Unknown dataset.");
-  const admin = await requireAdmin(backTo);
+  await requireAdmin(backTo);
 
   const row: Record<string, unknown> = {};
   for (const field of spec.fields) {
@@ -315,7 +356,7 @@ export async function createRecord(slug: string, formData: FormData) {
       continue;
     }
     if (field.type === "facility") {
-      Object.assign(row, await facilityRowFields(admin, backTo, formData));
+      Object.assign(row, await facilityRowFields(backTo, formData));
       continue;
     }
     if (field.type === "options") {
@@ -334,11 +375,11 @@ export async function createRecord(slug: string, formData: FormData) {
     if (value !== null) row[field.name] = value;
   }
   if (slug === "indicators") normalizeIndicatorRow(backTo, row);
-  if (slug === "thematic-areas") await clearOtherSectorDashboards(admin, row, null);
+  if (slug === "thematic-areas") await clearOtherSectorDashboards(row, null);
   if (slug === "facility-properties") normalizeFacilityPropertyRow(backTo, row);
 
-  const { error } = await admin.from(spec.table).insert(row);
-  if (error) fail(backTo, `Could not save: ${error.message}`);
+  const saved = await attempt(() => insertRow(spec.table, row));
+  if ("error" in saved) fail(backTo, `Could not save: ${saved.error}`);
   ok(backTo, `${spec.labelSingular} saved.`);
 }
 
@@ -346,13 +387,13 @@ export async function deleteRecord(slug: string, formData: FormData) {
   const backTo = resolveBack(formData, `/manage/${slug}`);
   const spec = getDataset(slug);
   if (!spec) fail("/manage", "Unknown dataset.");
-  const admin = await requireAdmin(backTo);
+  await requireAdmin(backTo);
 
   const id = strOrNull(formData.get("id"));
-  if (!id) fail(backTo, "Missing record id.");
+  if (!id || !UUID.test(id)) fail(backTo, "Missing record id.");
 
-  const { error } = await admin.from(spec.table).delete().eq("id", id);
-  if (error) fail(backTo, `Could not delete: ${error.message}`);
+  const removed = await attempt(() => deleteRows(spec.table, { id }));
+  if ("error" in removed) fail(backTo, `Could not delete: ${removed.error}`);
   ok(backTo, `${spec.labelSingular} deleted.`);
 }
 
@@ -360,7 +401,7 @@ export async function updateRecord(slug: string, id: string, formData: FormData)
   const backTo = resolveBack(formData, `/manage/${slug}/${id}`);
   const spec = getDataset(slug);
   if (!spec) fail("/manage", "Unknown dataset.");
-  const admin = await requireAdmin(backTo);
+  await requireAdmin(backTo);
 
   const row: Record<string, unknown> = {};
   for (const field of spec.fields) {
@@ -369,7 +410,7 @@ export async function updateRecord(slug: string, id: string, formData: FormData)
       continue;
     }
     if (field.type === "facility") {
-      Object.assign(row, await facilityRowFields(admin, backTo, formData));
+      Object.assign(row, await facilityRowFields(backTo, formData));
       continue;
     }
     if (field.type === "options") {
@@ -388,11 +429,12 @@ export async function updateRecord(slug: string, id: string, formData: FormData)
     row[field.name] = value;
   }
   if (slug === "indicators") normalizeIndicatorRow(backTo, row);
-  if (slug === "thematic-areas") await clearOtherSectorDashboards(admin, row, id);
+  if (slug === "thematic-areas") await clearOtherSectorDashboards(row, id);
   if (slug === "facility-properties") normalizeFacilityPropertyRow(backTo, row);
 
-  const { error } = await admin.from(spec.table).update(row).eq("id", id);
-  if (error) fail(backTo, `Could not save: ${error.message}`);
+  if (!UUID.test(id)) fail(backTo, "Unknown record.");
+  const saved = await attempt(() => updateRows(spec.table, row, { id }));
+  if ("error" in saved) fail(backTo, `Could not save: ${saved.error}`);
   const quiet = formData.get("_quiet") === "1";
   ok(backTo, quiet ? "" : `${spec.labelSingular} updated.`);
 }
@@ -402,7 +444,7 @@ export async function patchRecord(slug: string, id: string, formData: FormData) 
   const backTo = resolveBack(formData, `/manage/${slug}/${id}`);
   const spec = getDataset(slug);
   if (!spec) fail("/manage", "Unknown dataset.");
-  const admin = await requireAdmin(backTo);
+  await requireAdmin(backTo);
 
   const row: Record<string, unknown> = {};
   for (const field of spec.fields) {
@@ -411,7 +453,7 @@ export async function patchRecord(slug: string, id: string, formData: FormData) 
       continue;
     }
     if (field.type === "facility") {
-      if (formData.has("facility_type_id")) Object.assign(row, await facilityRowFields(admin, backTo, formData));
+      if (formData.has("facility_type_id")) Object.assign(row, await facilityRowFields(backTo, formData));
       continue;
     }
     if (field.type === "options") {
@@ -436,10 +478,11 @@ export async function patchRecord(slug: string, id: string, formData: FormData) 
 
   if (Object.keys(row).length === 0) return;
   if (slug === "indicators") normalizeCollectionSettings(row);
-  if (slug === "thematic-areas") await clearOtherSectorDashboards(admin, row, id);
+  if (slug === "thematic-areas") await clearOtherSectorDashboards(row, id);
 
-  const { error } = await admin.from(spec.table).update(row).eq("id", id);
-  if (error) fail(backTo, `Could not save: ${error.message}`);
+  if (!UUID.test(id)) fail(backTo, "Unknown record.");
+  const saved = await attempt(() => updateRows(spec.table, row, { id }));
+  if ("error" in saved) fail(backTo, `Could not save: ${saved.error}`);
   const quiet = formData.get("_quiet") === "1";
   ok(backTo, quiet ? "" : `${spec.labelSingular} updated.`);
 }
@@ -448,22 +491,19 @@ export async function patchRecord(slug: string, id: string, formData: FormData) 
  * Enforce one sector-dashboard thematic area per sector: when marking a row,
  * clear the flag on any other thematic area in the same sector.
  */
-async function clearOtherSectorDashboards(
-  admin: SupabaseClient,
-  row: Record<string, unknown>,
-  currentId: string | null
-) {
+async function clearOtherSectorDashboards(row: Record<string, unknown>, currentId: string | null) {
   if (row.is_sector_dashboard !== true) return;
   const sectorId = typeof row.sector_id === "string" ? row.sector_id : null;
-  if (!sectorId) return;
+  if (!sectorId || !UUID.test(sectorId)) return;
 
-  let query = admin
-    .from("thematic_areas")
-    .update({ is_sector_dashboard: false })
-    .eq("sector_id", sectorId)
-    .eq("is_sector_dashboard", true);
-  if (currentId) query = query.neq("id", currentId);
-  await query;
+  // Best effort, as before: a failure here must not block saving the row itself.
+  await attempt(() =>
+    query(
+      `update thematic_areas set is_sector_dashboard = false
+        where sector_id = $1 and is_sector_dashboard = true and ($2::uuid is null or id <> $2::uuid)`,
+      [sectorId, currentId && UUID.test(currentId) ? currentId : null]
+    )
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -474,37 +514,9 @@ async function clearOtherSectorDashboards(
  * Ensures the chosen time period matches the indicator's reporting frequency
  * (explicit on the indicator, otherwise inherited from its thematic area).
  */
-async function assertPeriodMatchesIndicatorFrequency(
-  admin: SupabaseClient,
-  indicatorId: string,
-  timePeriodId: string
-): Promise<string | null> {
-  const [indicatorRes, periodRes] = await Promise.all([
-    admin
-      .from("indicators")
-      .select("id, frequency, domain_id, domains(thematic_area_id, thematic_areas(frequency))")
-      .eq("id", indicatorId)
-      .single(),
-    admin.from("time_periods").select("id, frequency, label").eq("id", timePeriodId).single(),
-  ]);
-  if (indicatorRes.error) return `Could not load indicator: ${indicatorRes.error.message}`;
-  if (periodRes.error) return `Could not load time period: ${periodRes.error.message}`;
-
-  const domains = indicatorRes.data.domains as
-    | { thematic_areas?: { frequency?: string } | null }
-    | { thematic_areas?: { frequency?: string } | null }[]
-    | null;
-  const domain = Array.isArray(domains) ? domains[0] : domains;
-  const thematicFrequency = domain?.thematic_areas?.frequency;
-  const expected = isFrequency(indicatorRes.data.frequency)
-    ? indicatorRes.data.frequency
-    : isFrequency(thematicFrequency)
-      ? thematicFrequency
-      : "monthly";
-  if (periodRes.data.frequency !== expected) {
-    return `Pick a ${expected} period for this indicator (selected “${periodRes.data.label}” is ${periodRes.data.frequency}).`;
-  }
-  return null;
+async function assertPeriodMatchesIndicatorFrequency(indicatorId: string, timePeriodId: string): Promise<string | null> {
+  const checked = await attempt(() => periodFrequencyError(indicatorId, timePeriodId));
+  return "error" in checked ? `Could not check the reporting period: ${checked.error}` : checked.value;
 }
 
 /**
@@ -515,21 +527,20 @@ export async function ensureReportingPeriod(
   formData: FormData
 ): Promise<{ ok: true; id: string; label: string } | { ok: false; error: string }> {
   const inline = await getInlineResultWriter();
-  if (!inline.admin) return { ok: false, error: inline.error ?? "Writes are disabled." };
+  if (!inline.canWrite) return { ok: false, error: inline.error ?? "Writes are disabled." };
   const frequencyRaw = strOrNull(formData.get("frequency"));
   const startDate = strOrNull(formData.get("start_date"));
   if (!isFrequency(frequencyRaw)) return { ok: false, error: "A valid reporting frequency is required." };
   if (!startDate || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
     return { ok: false, error: "A valid reporting date (YYYY-MM-DD) is required." };
   }
-  const ensured = await ensurePeriodRow(inline.admin, frequencyRaw, startDate);
+  const ensured = await ensurePeriodRow(frequencyRaw, startDate);
   if ("error" in ensured) return { ok: false, error: ensured.error };
   revalidatePath("/", "layout");
   return { ok: true, id: ensured.id, label: ensured.label };
 }
 
 async function resolveTimePeriodId(
-  admin: SupabaseClient,
   formData: FormData,
   indicatorId: string
 ): Promise<{ id: string } | { error: string }> {
@@ -542,87 +553,69 @@ async function resolveTimePeriodId(
     if (!start || !isFrequency(periodFrequencyRaw)) {
       return { error: "Could not resolve the selected reporting period." };
     }
-    const ensured = await ensurePeriodRow(admin, periodFrequencyRaw, start);
+    const ensured = await ensurePeriodRow(periodFrequencyRaw, start);
     if ("error" in ensured) return { error: ensured.error };
     return { id: ensured.id };
   }
 
   if (!timePeriodId && periodStart && isFrequency(periodFrequencyRaw)) {
-    const ensured = await ensurePeriodRow(admin, periodFrequencyRaw, periodStart);
+    const ensured = await ensurePeriodRow(periodFrequencyRaw, periodStart);
     if ("error" in ensured) return { error: ensured.error };
     return { id: ensured.id };
   }
 
   if (!timePeriodId) return { error: "Indicator and time period are required." };
 
-  const mismatch = await assertPeriodMatchesIndicatorFrequency(admin, indicatorId, timePeriodId);
+  const mismatch = await assertPeriodMatchesIndicatorFrequency(indicatorId, timePeriodId);
   if (mismatch) return { error: mismatch };
   return { id: timePeriodId };
 }
 
-/** Shared location rule (state / LGA / facility, overrides need a reason). */
-function locationError(
-  indicator: { name?: string | null; collected_at?: string | null; indicator_scope?: string | null },
-  location: { entity_id: string | null; lga_id: string | null; override_note: string | null }
-): string | null {
-  return resultLocationError(
-    {
-      name: indicator.name ?? "This indicator",
-      collected_at: (indicator.collected_at ?? undefined) as CollectedAt | undefined,
-      indicator_scope: (indicator.indicator_scope ?? undefined) as "state" | "entity" | undefined,
-    },
-    location
-  );
-}
-
-/** Name or email of the signed-in admin, stamped on every saved result. */
+/** Name or email of the signed-in user, stamped on every saved result. */
 async function enteredByLabel(): Promise<string | null> {
   const user = await getServerUser();
-  if (!user) return null;
-  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-  return (typeof meta.full_name === "string" && meta.full_name) || user.email || null;
+  return user ? userLabel(user) : null;
 }
 
-const INDICATOR_COLUMNS =
-  "id, name, collected_at, indicator_scope, value_type, score_options, description, unit";
+/** Loads an indicator's write rules, or the message to show when it cannot be loaded. */
+async function indicatorForWrite(id: string): Promise<{ indicator: IndicatorForWrite } | { error: string }> {
+  const loaded = await attempt(() => loadIndicatorForWrite(id));
+  if ("error" in loaded) return { error: `Could not load indicator: ${loaded.error}` };
+  if (!loaded.value) return { error: "Could not load indicator: it no longer exists." };
+  return { indicator: loaded.value };
+}
 
+/**
+ * Stores the evidence images of one saved result. Returns how many were
+ * stored and, if one failed, why; images before the failure stay stored.
+ */
 async function uploadResultEvidence(
-  admin: SupabaseClient,
   resultId: string,
   files: File[],
-  caption: string | null,
-  backTo: string
-): Promise<number> {
-  if (!files.length) return 0;
-
-  await ensureEvidenceBucket(admin);
+  caption: string | null
+): Promise<{ uploaded: number; error?: string }> {
   let uploaded = 0;
   for (const file of files) {
-    if (!file.type.startsWith("image/")) {
-      fail(backTo, `"${file.name}" is not an image — evidence must be images.`);
+    const invalid = evidenceFileError(file);
+    if (invalid) return { uploaded, error: invalid };
+    try {
+      await storeEvidence(
+        resultId,
+        { name: file.name || "evidence.jpg", type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) },
+        caption
+      );
+    } catch (err) {
+      console.error("Evidence upload failed:", err instanceof Error ? err.message : err);
+      return { uploaded, error: `Result saved, but evidence upload failed: ${dbErrorMessage(err)}` };
     }
-    const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
-    const path = `${resultId}/${Date.now()}-${safeName}`;
-    const up = await admin.storage.from(evidenceBucket()).upload(path, file, {
-      contentType: file.type,
-      upsert: false,
-    });
-    if (up.error) fail(backTo, `Result saved, but evidence upload failed: ${up.error.message}`);
-    const ins = await admin.from("result_evidence").insert({
-      result_id: resultId,
-      storage_path: path,
-      caption,
-    });
-    if (ins.error) fail(backTo, `Result saved, but evidence record failed: ${ins.error.message}`);
     uploaded++;
   }
-
-  return uploaded;
+  return { uploaded };
 }
 
 export async function saveResult(formData: FormData) {
   const backTo = "/manage/results";
-  const { admin, canWrite } = await requireResultWriter(backTo);
+  const { canWrite } = await requireResultWriter(backTo);
 
   const indicator_id = strOrNull(formData.get("indicator_id"));
   const time_period_id = strOrNull(formData.get("time_period_id"));
@@ -636,16 +629,16 @@ export async function saveResult(formData: FormData) {
     fail(backTo, RESULT_ACCESS_DENIED);
   }
 
-  const periodMismatch = await assertPeriodMatchesIndicatorFrequency(admin, indicator_id, time_period_id);
+  const periodMismatch = await assertPeriodMatchesIndicatorFrequency(indicator_id, time_period_id);
   if (periodMismatch) fail(backTo, periodMismatch);
 
-  const indicator = await admin.from("indicators").select(INDICATOR_COLUMNS).eq("id", indicator_id).single();
-  if (indicator.error) fail(backTo, `Could not load indicator: ${indicator.error.message}`);
-  const placement = locationError(indicator.data, { entity_id, lga_id, override_note });
+  const loaded = await indicatorForWrite(indicator_id);
+  if ("error" in loaded) fail(backTo, loaded.error);
+  const placement = locationError(loaded.indicator, { entity_id, lga_id, override_note });
   if (placement) fail(backTo, placement);
-  validateIndicatorValue(backTo, indicator.data, abia_value);
+  validateIndicatorValue(backTo, loaded.indicator, abia_value);
 
-  const saved = await upsertResult(admin, {
+  const saved = await upsertResult({
     indicator_id,
     time_period_id,
     entity_id,
@@ -660,13 +653,12 @@ export async function saveResult(formData: FormData) {
   if ("error" in saved) fail(backTo, `Could not save result: ${saved.error}`);
 
   const files = formData.getAll("evidence").filter((f): f is File => f instanceof File && f.size > 0);
-  const uploaded = await uploadResultEvidence(
-    admin,
-    saved.id,
-    files,
-    strOrNull(formData.get("evidence_caption")),
-    backTo
-  );
+  const evidence = await uploadResultEvidence(saved.id, files, strOrNull(formData.get("evidence_caption")));
+  if (evidence.error) {
+    revalidatePath("/", "layout");
+    fail(backTo, evidence.error);
+  }
+  const uploaded = evidence.uploaded;
 
   ok(backTo, `Result saved${uploaded ? ` with ${uploaded} evidence image${uploaded === 1 ? "" : "s"}` : ""}.`);
 }
@@ -675,8 +667,7 @@ export async function saveResultRow(
   formData: FormData
 ): Promise<{ ok: true; uploaded: number } | { ok: false; error: string }> {
   const inline = await getInlineResultWriter();
-  if (!inline.admin || !inline.canWrite) return { ok: false, error: inline.error ?? "Writes are disabled." };
-  const admin = inline.admin;
+  if (!inline.canWrite) return { ok: false, error: inline.error ?? "Writes are disabled." };
 
   const indicator_id = strOrNull(formData.get("indicator_id"));
   const entity_id = strOrNull(formData.get("entity_id"));
@@ -689,22 +680,25 @@ export async function saveResultRow(
   if (abia_value === null) {
     return { ok: false, error: "A value is required before this row can be saved." };
   }
-  if (!(await inline.canWrite({ indicatorId: indicator_id, entityId: entity_id, lgaId: lga_id }))) {
+  const canWrite = inline.canWrite;
+  const allowed = await attempt(() => canWrite({ indicatorId: indicator_id, entityId: entity_id, lgaId: lga_id }));
+  if ("error" in allowed) return { ok: false, error: `Could not check your access: ${allowed.error}` };
+  if (!allowed.value) {
     return { ok: false, error: RESULT_ACCESS_DENIED };
   }
 
-  const resolvedPeriod = await resolveTimePeriodId(admin, formData, indicator_id);
+  const resolvedPeriod = await resolveTimePeriodId(formData, indicator_id);
   if ("error" in resolvedPeriod) return { ok: false, error: resolvedPeriod.error };
   const time_period_id = resolvedPeriod.id;
 
-  const indicator = await admin.from("indicators").select(INDICATOR_COLUMNS).eq("id", indicator_id).single();
-  if (indicator.error) return { ok: false, error: `Could not load indicator: ${indicator.error.message}` };
-  const placement = locationError(indicator.data, { entity_id, lga_id, override_note });
+  const loaded = await indicatorForWrite(indicator_id);
+  if ("error" in loaded) return { ok: false, error: loaded.error };
+  const placement = locationError(loaded.indicator, { entity_id, lga_id, override_note });
   if (placement) return { ok: false, error: placement };
-  const valueError = indicatorValueError(indicator.data, abia_value);
+  const valueError = indicatorValueError(loaded.indicator, abia_value);
   if (valueError) return { ok: false, error: valueError };
 
-  const saved = await upsertResult(admin, {
+  const saved = await upsertResult({
     indicator_id,
     time_period_id,
     entity_id,
@@ -718,15 +712,14 @@ export async function saveResultRow(
   });
   if ("error" in saved) return { ok: false, error: `Could not save result: ${saved.error}` };
 
-  const uploaded = await uploadResultEvidence(
-    admin,
+  const evidence = await uploadResultEvidence(
     saved.id,
     formData.getAll("evidence").filter((f): f is File => f instanceof File && f.size > 0),
-    strOrNull(formData.get("evidence_caption")),
-    "/manage/results"
+    strOrNull(formData.get("evidence_caption"))
   );
   revalidatePath("/", "layout");
-  return { ok: true, uploaded };
+  if (evidence.error) return { ok: false, error: evidence.error };
+  return { ok: true, uploaded: evidence.uploaded };
 }
 
 /**
@@ -736,7 +729,7 @@ export async function saveResultRow(
  */
 export async function clearStateOverride(formData: FormData) {
   const backTo = resolveBack(formData, "/manage/results");
-  const { admin, canWrite } = await requireResultWriter(backTo);
+  const { canWrite } = await requireResultWriter(backTo);
   const indicator_id = strOrNull(formData.get("indicator_id"));
   const time_period_id = strOrNull(formData.get("time_period_id"));
   if (!indicator_id || !time_period_id) fail(backTo, "Indicator and time period are required.");
@@ -744,20 +737,18 @@ export async function clearStateOverride(formData: FormData) {
     fail(backTo, RESULT_ACCESS_DENIED);
   }
 
-  const indicator = await admin.from("indicators").select(INDICATOR_COLUMNS).eq("id", indicator_id).single();
-  if (indicator.error) fail(backTo, `Could not load indicator: ${indicator.error.message}`);
-  if (collectedAt(indicator.data as never) === "state") {
+  if (!UUID.test(time_period_id)) fail(backTo, "Indicator and time period are required.");
+
+  const loaded = await indicatorForWrite(indicator_id);
+  if ("error" in loaded) fail(backTo, loaded.error);
+  if (collectedAt(loaded.indicator as never) === "state") {
     fail(backTo, "This indicator is collected statewide — its values are not overrides.");
   }
 
-  const { error } = await admin
-    .from("results")
-    .delete()
-    .eq("indicator_id", indicator_id)
-    .eq("time_period_id", time_period_id)
-    .is("entity_id", null)
-    .is("lga_id", null);
-  if (error) fail(backTo, `Could not clear the override: ${error.message}`);
+  const cleared = await attempt(() =>
+    deleteRows("results", { indicator_id, time_period_id, entity_id: null, lga_id: null })
+  );
+  if ("error" in cleared) fail(backTo, `Could not clear the override: ${cleared.error}`);
   ok(backTo, "Override cleared — the statewide figure now comes from the roll-up.");
 }
 
@@ -768,7 +759,7 @@ export async function clearStateOverride(formData: FormData) {
  */
 export async function saveResultsBatch(formData: FormData) {
   const backTo = "/manage/results";
-  const { admin, canWrite } = await requireResultWriter(backTo);
+  const { canWrite } = await requireResultWriter(backTo);
 
   const time_period_id = strOrNull(formData.get("time_period_id"));
   const entity_id = strOrNull(formData.get("entity_id"));
@@ -799,16 +790,13 @@ export async function saveResultsBatch(formData: FormData) {
   }
 
   for (const row of rows) {
-    const mismatch = await assertPeriodMatchesIndicatorFrequency(admin, row.indicatorId, time_period_id);
+    const mismatch = await assertPeriodMatchesIndicatorFrequency(row.indicatorId, time_period_id);
     if (mismatch) fail(backTo, mismatch);
   }
 
-  const indicators = await admin
-    .from("indicators")
-    .select(INDICATOR_COLUMNS)
-    .in("id", rows.map((r) => r.indicatorId));
-  if (indicators.error) fail(backTo, `Could not load indicators: ${indicators.error.message}`);
-  const indicatorById = new Map(indicators.data.map((i) => [i.id, i]));
+  const indicators = await attempt(() => loadIndicatorsForWrite(rows.map((r) => r.indicatorId)));
+  if ("error" in indicators) fail(backTo, `Could not load indicators: ${indicators.error}`);
+  const indicatorById = indicators.value;
   const enteredBy = await enteredByLabel();
 
   let saved = 0;
@@ -820,7 +808,7 @@ export async function saveResultsBatch(formData: FormData) {
     if (placement) fail(backTo, placement);
     validateIndicatorValue(backTo, indicator, row.value);
 
-    const result = await upsertResult(admin, {
+    const result = await upsertResult({
       indicator_id: row.indicatorId,
       time_period_id,
       entity_id,
@@ -835,14 +823,17 @@ export async function saveResultsBatch(formData: FormData) {
     if ("error" in result) {
       fail(backTo, `Saved ${saved} result${saved === 1 ? "" : "s"}, then failed: ${result.error}`);
     }
-    uploaded += await uploadResultEvidence(
-      admin,
+    saved++;
+    const evidence = await uploadResultEvidence(
       result.id,
       formData.getAll(`evidence_${row.indicatorId}`).filter((f): f is File => f instanceof File && f.size > 0),
-      strOrNull(formData.get(`evidence_caption_${row.indicatorId}`)),
-      backTo
+      strOrNull(formData.get(`evidence_caption_${row.indicatorId}`))
     );
-    saved++;
+    uploaded += evidence.uploaded;
+    if (evidence.error) {
+      revalidatePath("/", "layout");
+      fail(backTo, `Saved ${saved} result${saved === 1 ? "" : "s"}. ${evidence.error}`);
+    }
   }
 
   ok(
@@ -898,7 +889,7 @@ function parseCsv(text: string): string[][] {
 
 export async function importResultsCsv(formData: FormData) {
   const backTo = "/manage/results";
-  const { admin, canWrite } = await requireResultWriter(backTo);
+  const { canWrite } = await requireResultWriter(backTo);
 
   const file = formData.get("csv");
   if (!(file instanceof File) || file.size === 0) fail(backTo, "Choose a CSV file to upload.");
@@ -940,11 +931,12 @@ export async function importResultsCsv(formData: FormData) {
       errors.push(`Row ${idx + 2}: ${RESULT_ACCESS_DENIED}`);
       continue;
     }
-    const indicator = await admin.from("indicators").select(INDICATOR_COLUMNS).eq("id", indicatorId).single();
-    if (indicator.error) {
+    const loaded = await indicatorForWrite(indicatorId);
+    if ("error" in loaded) {
       errors.push(`Row ${idx + 2}: could not load indicator "${indicatorId}"`);
       continue;
     }
+    const indicator = { data: loaded.indicator };
     const placement = locationError(indicator.data, { entity_id: entityId, lga_id: lgaId, override_note: overrideNote });
     if (placement) {
       errors.push(`Row ${idx + 2}: ${placement}`);
@@ -956,7 +948,7 @@ export async function importResultsCsv(formData: FormData) {
       continue;
     }
 
-    const result = await upsertResult(admin, {
+    const result = await upsertResult({
       indicator_id: indicatorId,
       time_period_id: get("time_period_id"),
       entity_id: entityId,

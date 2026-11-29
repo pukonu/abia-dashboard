@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAdminClient } from "@/lib/supabase-admin";
+import { isDatabaseConfigured, queryOne } from "@/lib/db";
 
 type UnsubscribeResult =
   | { status: 200; email: string }
@@ -9,33 +9,31 @@ async function unsubscribe(req: Request): Promise<UnsubscribeResult> {
   const url = new URL(req.url);
   const token = url.searchParams.get("token")?.trim();
 
-  if (!token || !/^[0-9a-f-]{36}$/i.test(token)) {
+  if (!token || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) {
     return { status: 400, title: "Invalid unsubscribe link", message: "This unsubscribe link is not valid." };
   }
 
-  const admin = getAdminClient();
-  if (!admin) {
+  if (!isDatabaseConfigured()) {
     return { status: 503, title: "Unavailable", message: "Subscriptions are temporarily unavailable." };
   }
 
-  const { data, error } = await admin
-    .from("digest_subscriptions")
-    .select("id, email, unsubscribed_at")
-    .eq("unsubscribe_token", token)
-    .maybeSingle();
-
-  if (error || !data) {
-    return { status: 404, title: "Not found", message: "We could not find a subscription for this link." };
+  try {
+    // Keeps the first unsubscribe time when the link is opened again.
+    const row = await queryOne<{ email: string }>(
+      `update digest_subscriptions
+          set unsubscribed_at = coalesce(unsubscribed_at, now())
+        where unsubscribe_token = $1
+        returning email`,
+      [token]
+    );
+    if (!row) {
+      return { status: 404, title: "Not found", message: "We could not find a subscription for this link." };
+    }
+    return { status: 200, email: row.email };
+  } catch (err) {
+    console.error("Unsubscribe failed:", err instanceof Error ? err.message : err);
+    return { status: 503, title: "Unavailable", message: "Subscriptions are temporarily unavailable. Please try again shortly." };
   }
-
-  if (!data.unsubscribed_at) {
-    await admin
-      .from("digest_subscriptions")
-      .update({ unsubscribed_at: new Date().toISOString() })
-      .eq("id", data.id);
-  }
-
-  return { status: 200, email: data.email };
 }
 
 /**

@@ -12,16 +12,14 @@ import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify as ve
  *          → the ID token is verified here (signature, audience, issuer,
  *            nonce) and tested against the allow-lists (tenant IDs and/or
  *            verified email domains)
- *          → Supabase `signInWithIdToken` creates the same session a password
- *            sign-in creates.
+ *          → the account with that verified email address is found (or a
+ *            role-less one is created) and gets the same cookie session a
+ *            password sign-in creates (src/lib/auth.ts).
  *
- * Supabase accepts an Azure ID token from any tenant as long as the audience
- * is the configured client ID, so the rule below is the one that counts.
+ * Nothing else stands between Microsoft and a session, so the rule below is
+ * the one that counts.
  * Server only: this module reads the client secret.
  */
-
-/** Name Supabase Auth gives the Microsoft provider. */
-export const MICROSOFT_PROVIDER = "azure";
 
 /** Short-lived httpOnly cookie that carries one sign-in attempt across the round trip. */
 export const SSO_FLOW_COOKIE = "abia_sso_flow";
@@ -87,7 +85,7 @@ export type SsoFlow = {
   state: string;
   /** PKCE code verifier; its hash went to Microsoft, the verifier redeems the code. */
   verifier: string;
-  /** Raw nonce. Microsoft is sent its SHA-256, which is what Supabase expects to find in the token. */
+  /** Raw nonce. Microsoft is sent its SHA-256, which is what the ID token must carry back. */
   nonce: string;
   /** Where to go inside the Manage console afterwards. */
   next: string;
@@ -271,7 +269,7 @@ const WRONG_SESSION = "That Microsoft sign-in does not belong to this browser se
  * The email address must be one Microsoft vouches for (`xms_edov` true). In a
  * multi-tenant app the plain `email` claim can be set to anything by a foreign
  * tenant's administrator, which would defeat the domain list and, because
- * Supabase joins accounts by email address, could hand over an existing
+ * accounts are joined by email address, could hand over an existing
  * account. So an unverified address is refused whatever lists are set.
  */
 export async function verifyIdToken(

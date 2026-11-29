@@ -218,7 +218,7 @@ function formatShortDate(iso: string): string {
 const numOrNull = (v: unknown): number | null => (v == null || v === "" ? null : Number(v));
 
 /**
- * Normalizes the collection-level columns of a raw indicator row (Supabase,
+ * Normalizes the collection-level columns of a raw indicator row (the database,
  * the bulk snapshot API or an offline cache). Databases that predate
  * migration 18 fall back to their legacy state/entity scope.
  */

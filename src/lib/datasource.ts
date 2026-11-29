@@ -136,9 +136,6 @@ async function readDashboardData(): Promise<DashboardData> {
     console.error("Dashboard data unavailable: the database connection is not configured.");
     return unavailableSnapshot();
   }
-  // Evidence photos are still served from the storage bucket they were uploaded to.
-  const storageUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-  const bucket = process.env.NEXT_PUBLIC_EVIDENCE_BUCKET || "evidence";
 
   try {
     /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -167,7 +164,8 @@ async function readDashboardData(): Promise<DashboardData> {
       result_id: e.result_id,
       storage_path: e.storage_path,
       caption: e.caption ?? null,
-      url: `${storageUrl}/storage/v1/object/public/${bucket}/${e.storage_path}`,
+      // Served by this site from the private evidence store (GET /api/evidence/…).
+      url: `/api/evidence/${String(e.storage_path).split("/").map(encodeURIComponent).join("/")}`,
     }));
 
     return {

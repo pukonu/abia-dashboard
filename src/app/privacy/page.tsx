@@ -145,10 +145,8 @@ const SECTIONS: PolicySection[] = [
         <p>The dashboard is run for the Government of Abia State using these services:</p>
         <ul>
           <li>
-            <strong>Supabase</strong> holds the database, the accounts and the evidence files.
-          </li>
-          <li>
-            <strong>Amazon Web Services (AWS Amplify)</strong> hosts the website.
+            <strong>Amazon Web Services (AWS)</strong> hosts the website and holds the database, the accounts and
+            the evidence files.
           </li>
           <li>
             <strong>Amazon Simple Email Service (Amazon SES)</strong> delivers the weekly digest emails.

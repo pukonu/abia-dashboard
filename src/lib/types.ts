@@ -193,7 +193,7 @@ export interface ResultEvidence {
   result_id: string;
   storage_path: string;
   caption: string | null;
-  /** public URL resolved from the Supabase Storage bucket */
+  /** URL the webapp serves the image from: /api/evidence/<storage_path> (absolute in /api/snapshot) */
   url: string;
 }
 
