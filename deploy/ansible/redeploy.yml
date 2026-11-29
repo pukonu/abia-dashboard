@@ -5,7 +5,7 @@
 #   make redeploy
 #
 # Use it after changing a server-side value in .env.production (Amazon SES,
-# Gemini, CRON_SECRET, the Supabase service role key, …) or a DEPLOY_* setting
+# Gemini, CRON_SECRET, the database URL, the evidence bucket, …) or a DEPLOY_* setting
 # such as the memory cap. NEXT_PUBLIC_* values are baked into the build, so a
 # change to those needs `make deploy`.
 

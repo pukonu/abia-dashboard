@@ -38,7 +38,7 @@ redeploy: ## Restart the current release with a fresh .env.production (no rebuil
 deploy-rollback: ## Serve the previous release again (DEPLOY_ARGS="-e to=<release id>")
 	cd $(ANSIBLE_DIR) && $(ANSIBLE_PLAYBOOK) rollback.yml $(DEPLOY_ARGS)
 
-deploy-push-data: ## Build the schema on RDS and copy the data from Supabase (first load only)
+deploy-push-data: ## Build the schema on RDS and copy the data into it (first load only)
 	cd $(ANSIBLE_DIR) && $(ANSIBLE_PLAYBOOK) push-data.yml $(DEPLOY_ARGS)
 
 deploy-status: ## Show the server's container, served release and PWA build

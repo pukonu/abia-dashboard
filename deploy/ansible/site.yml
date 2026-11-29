@@ -14,7 +14,9 @@
 #   images/          image tarball while it is being loaded
 # Outside it: the sites-enabled symlink and the Let's Encrypt certificate.
 #
-# The database is Supabase (managed), so nothing here migrates it.
+# The database is on RDS and this playbook does not migrate it: apply new
+# migrations first, from webapp/, with `yarn db:deploy` (DATABASE_URL and
+# DIRECT_URL set to the RDS database).
 
 - name: Deploy the Abia Executive Dashboard
   hosts: abia_dashboard
@@ -58,7 +60,7 @@
         fail_msg: >-
           Missing {{ local_files.results | rejectattr('stat.exists') | map(attribute='item') | join(', ') }}.
           For the app env, copy webapp/.env.example there and fill in the production values
-          (Supabase URL and keys, Amazon SES, Gemini, CRON_SECRET, …). For the PWA, set DEPLOY_PWA_DIR.
+          (RDS_DATABASE_URL, EVIDENCE_S3_BUCKET, Amazon SES, Gemini, CRON_SECRET, …). For the PWA, set DEPLOY_PWA_DIR.
 
   tasks:
     - name: Build, ship and switch
@@ -87,21 +89,18 @@
             line: "{{ item.key }}=https://{{ item.value }}"
           loop: "{{ {'NEXT_PUBLIC_APP_URL': domain, 'NEXT_PUBLIC_PWA_URL': pwa_domain} | dict2items }}"
 
-        # The PWA needs the same public Supabase settings as the web app, under
-        # its own names, so it is derived rather than kept as a second file.
-        - name: Derive the PWA's build env from the production env
+        # The PWA talks only to the web app's API (sign-in, results, evidence,
+        # snapshot), so all its build needs is the two public addresses.
+        - name: Write the PWA's build env
           delegate_to: localhost
           ansible.builtin.shell: |
             set -o pipefail
             umask 077
             {
-              sed -n -e 's/^NEXT_PUBLIC_SUPABASE_URL=/VITE_SUPABASE_URL=/p' \
-                     -e 's/^NEXT_PUBLIC_SUPABASE_ANON_KEY=/VITE_SUPABASE_ANON_KEY=/p' \
-                     -e 's/^NEXT_PUBLIC_EVIDENCE_BUCKET=/VITE_EVIDENCE_BUCKET=/p' app.env
               echo "VITE_WEBAPP_URL=https://{{ domain }}"
               echo "VITE_PWA_URL=https://{{ pwa_domain }}"
             } > pwa.env
-            grep -q '^VITE_SUPABASE_URL=.' pwa.env && grep -q '^VITE_SUPABASE_ANON_KEY=.' pwa.env
+            grep -q '^VITE_WEBAPP_URL=https://.' pwa.env && grep -q '^VITE_PWA_URL=https://.' pwa.env
           args:
             chdir: "{{ build_dir }}"
             executable: /bin/bash

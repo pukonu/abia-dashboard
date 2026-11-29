@@ -11,7 +11,7 @@ It replaces AWS Amplify for both apps once DNS is switched (see Route 53 below).
 | File | What | Template |
 |---|---|---|
 | `deploy/ansible/.env` | Where and how to deploy: host, SSH user, key path, server folder, both domains, port, memory cap | `.env.example` |
-| `deploy/ansible/.env.production` | The web app's production env (Supabase, Amazon SES, Gemini, `CRON_SECRET`…) | `webapp/.env.example` |
+| `deploy/ansible/.env.production` | The web app's production env (the RDS database, S3, Amazon SES, Gemini, `CRON_SECRET`…) | `webapp/.env.example` |
 
 `group_vars/all.yml` reads `.env` with Ansible's `ini` lookup, so plain `ansible-playbook`
 works without exporting anything. `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_PWA_URL` are always
@@ -19,19 +19,18 @@ forced to `https://<DEPLOY_DOMAIN>` and `https://<DEPLOY_PWA_DOMAIN>`. Values in
 `.env.production` must not contain `$` unless they are single-quoted, because Compose
 expands `${…}` in env files.
 
-`.env.production` needs these names (values from the Supabase dashboard and the
-current Amplify console env):
+`.env.production` needs these names:
 
 | Name | Used for |
 |---|---|
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase, in the browser and on the server (also become the PWA's `VITE_SUPABASE_*`) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-side admin access (`/manage`, uploads, PWA config) |
-| `NEXT_PUBLIC_EVIDENCE_BUCKET` | Storage bucket for evidence files (default `evidence`; also the PWA's) |
+| `EVIDENCE_S3_BUCKET` | Private S3 bucket for evidence photos: `abiadashboard-production`. Without it uploads would go to the container's own disk and be lost on the next deploy |
+| `AWS_S3_REGION` | Region of that bucket (falls back to `AWS_REGION`, then `eu-west-1`) |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | AI chat |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SES_REGION`, `DIGEST_FROM_EMAIL` | Weekly digest email through Amazon SES (see "Email (Amazon SES)" below) |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SES_REGION`, `DIGEST_FROM_EMAIL` | Weekly digest email through Amazon SES (see "Email (Amazon SES)" below). The same key reads and writes evidence photos, so its IAM user also needs `s3:PutObject` and `s3:GetObject` on `arn:aws:s3:::abiadashboard-production/evidence/*` |
 | `CRON_SECRET` | Protects `/api/cron/weekly-digest` (must match the EventBridge connection) |
 | `PWA_LOCAL_ORIGINS` | Optional: extra origins allowed to call AI chat (local dev) |
-| `RDS_DATABASE_URL` | The dashboard's database on RDS, `postgresql://…?sslmode=require`. Unquoted |
+| `RDS_DATABASE_URL` | The dashboard's database on RDS, `postgresql://…?sslmode=require`. Unquoted. Data, accounts, sessions and every write go through it |
+| `MICROSOFT_SSO_*` | Optional: "Sign in with Microsoft" (see the web app README) |
 | `DATABASE_URL`, `DIRECT_URL` | Not read by the running app (Prisma CLI only); harmless to include |
 
 There is no second env file for the PWA. Its build env is derived from `.env.production`
@@ -92,8 +91,11 @@ and certbot renews the other sites. So, the same way as Lawyers Deck:
 - **The dashboard's data is on RDS** (`RDS_DATABASE_URL` in `.env.production`: the shared
   `macro-db` instance, database and role `abiadashboard`). The deploy fetches Amazon's RDS
   certificate bundle to `certs/rds-ca.pem` and the container verifies the server with it
-  (`RDS_CA_FILE`). Sign-in, the Manage console and result entry still call Supabase until
-  they are moved over.
+  (`RDS_CA_FILE`). Accounts, sessions, the Manage console, result entry and the phone apps'
+  API all use it too; nothing calls Supabase any more. Evidence photos are in the private S3
+  bucket named by `EVIDENCE_S3_BUCKET`.
+- **The PWA build needs no secrets.** Its build env is just `VITE_WEBAPP_URL` and
+  `VITE_PWA_URL`, written by the deploy; it talks only to the web app's API.
 
 ```
 /home/ubuntu/containers/abia-dashboard/
@@ -188,11 +190,13 @@ make deploy-push-data     # from webapp/
 not involved):
 
 1. **Schema.** On an empty RDS database it builds everything: a small stand-in for Supabase's
-   `auth` schema, then every Prisma migration in numeric order, recorded in
+   `auth` schema (which the early migrations expect and migration `24_app_auth` removes
+   again), then every Prisma migration in numeric order, recorded in
    `_prisma_migrations` (`files/build-schema.sh`). On a database that already has the schema it
    runs `prisma migrate deploy` to apply newer migrations.
-2. **Data.** It copies every table from the Supabase database to RDS and compares row counts
-   (`files/copy-data.sh`). It is skipped when RDS already holds rows, so later runs only apply
+2. **Data.** It copies every table from the source database to RDS and compares row counts
+   (`files/copy-data.sh`). Accounts go into `app_users` with their password hashes; sessions
+   are not copied. It is skipped when RDS already holds rows, so later runs only apply
    migrations.
 
 The target is `RDS_DATABASE_URL` in `.env.production`; the source is `DIRECT_URL` in

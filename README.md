@@ -3,10 +3,11 @@
 Abia State Dashboard is a mobile-first executive performance dashboard for the
 Government of Abia State. It aggregates sector performance into a single
 statewide view, supports drill-down by sector, MDA, LGA, entity and indicator,
-and reads from a Supabase (Postgres) backend, its only source of data.
+and keeps everything in its own Postgres database (Amazon RDS), its only
+source of data.
 
 The app is built with Next.js App Router, React 19, TypeScript, Tailwind CSS 4,
-Supabase and Prisma migrations.
+Postgres (through `pg`) and Prisma migrations.
 
 ## What the app does
 
@@ -27,7 +28,7 @@ Each result can store:
 - `nigeria_value`: an optional national comparison
 - `target_value`: an optional period-specific override for the indicator target
 - `notes`: free-form context
-- evidence images stored in Supabase Storage
+- evidence images stored in a private Amazon S3 bucket
 
 Those results are normalized into a `0-100` score and rolled up into composite
 scores for:
@@ -44,7 +45,7 @@ scores for:
 - Executive overview page with a composite state score, trend chart, sector
   summary and attention list
 - Sector, LGA, MDA, entity and indicator drill-down pages
-- Backed by Supabase Postgres, with an honest "data temporarily unavailable"
+- Backed by its own Postgres database, with an honest "data temporarily unavailable"
   state (never invented figures) when the database cannot be read
 - Result entry forms and CSV bulk upload
 - Evidence image upload for result records
@@ -82,12 +83,20 @@ scores for:
 - `GET /api/reports/state` - state PDF report
 - `GET /api/reports/sector/[slug]` - sector PDF report
 - `GET /api/reports/lga/[id]` - LGA PDF report
+- `GET /api/snapshot` - the whole public dataset in one response (phone apps)
+- `GET /api/evidence/<result id>/<file>` - an evidence image, streamed from the
+  private store
+- `POST /api/auth/sign-in`, `GET /api/auth/session`, `POST /api/auth/sign-out`,
+  `POST /api/results`, `POST /api/results/[id]/evidence` - sign-in and field
+  capture for the PWA and the native app (see "API for the phone apps")
+- `POST /api/v1/results` - publishing API for other systems (API key)
 
 ## Data source
 
-The database is the only source of data. The app reads from Supabase using the
-public client keys and performs writes through server actions using the
-service role key. There is no demo dataset and no demo/live switch.
+The database is the only source of data: one Postgres database (Amazon RDS),
+reached from the server only through `src/lib/db.ts` (`RDS_DATABASE_URL`). The
+web app is its only client. The PWA and the native app never connect to it;
+they call the web app's API. There is no demo dataset and no demo/live switch.
 
 If the database cannot be read (not configured, down or restricted), the app
 shows "The dashboard's data is temporarily unavailable. Please try again
@@ -156,7 +165,8 @@ measured in each LGA.
 - React 19
 - TypeScript
 - Tailwind CSS 4
-- Supabase (`@supabase/supabase-js`)
+- Postgres through `pg` (no ORM at runtime)
+- `bcryptjs` for password hashes; AWS SDK v3 for S3 (evidence) and SES (email)
 - Prisma 7 for schema management and migrations
 - Recharts for charts
 - `@react-pdf/renderer` for PDF exports
@@ -167,7 +177,7 @@ measured in each LGA.
 
 - Node.js 20 recommended
 - Yarn via Corepack
-- A Supabase project (the app has no data without one)
+- A Postgres database (14 or later); the app has no data without one
 
 ### Install and run
 
@@ -184,33 +194,46 @@ temporarily unavailable" state on every page.
 
 ## Environment variables
 
-Copy `.env.example` to `.env` and fill in the values from your Supabase
-project:
+Copy `.env.example` to `.env` and fill in the values:
 
 | Variable | Purpose |
 | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL used by the client |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public/publishable Supabase key for reads |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only Supabase key for writes and storage uploads |
-| `DATABASE_URL` | Pooled Postgres connection for Prisma-compatible runtime access |
-| `DIRECT_URL` | Direct Postgres connection for Prisma migrations |
-| `NEXT_PUBLIC_EVIDENCE_BUCKET` | Supabase Storage bucket for evidence images |
+| `RDS_DATABASE_URL` | The dashboard's Postgres database. Everything is read from and written to it. Server only |
+| `RDS_CA_FILE` | Optional path to Amazon's RDS certificate bundle, to verify the server certificate (the deploy sets it) |
+| `DATABASE_URL`, `DIRECT_URL` | The same database, for the Prisma CLI only (`yarn db:deploy`) |
+| `EVIDENCE_S3_BUCKET` | Private S3 bucket for evidence photos (production: `abiadashboard-production`). Unset: files go to `EVIDENCE_DIR` on local disk |
+| `AWS_S3_REGION` | Region of that bucket (falls back to `AWS_REGION`, then `eu-west-1`) |
+| `EVIDENCE_DIR` | Folder for evidence photos when no bucket is set (default `./storage/evidence`); for local development |
 | `MICROSOFT_SSO_CLIENT_ID` | Client ID of the Entra app registration |
 | `MICROSOFT_SSO_CLIENT_SECRET` | Server-only client secret of the Entra app registration |
 | `MICROSOFT_SSO_ALLOWED_TENANT_IDS` | Microsoft tenants whose accounts may sign in |
 | `MICROSOFT_SSO_ALLOWED_DOMAINS` | Email domains that may sign in with Microsoft |
 | `MICROSOFT_SSO_ALLOW_PERSONAL_ACCOUNTS` | `true` to accept personal Microsoft accounts |
 | `DIGEST_FROM_EMAIL` | From address of the weekly digest (default `Abia State Executive Dashboard <noreply@abiaworkspace.com>`) |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Server-only Amazon SES credentials for sending the digest |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Server-only AWS credentials: Amazon SES (the digest) and S3 (evidence photos) |
 | `AWS_SES_REGION` | SES region (falls back to `AWS_REGION`, then `eu-west-1`) |
-| `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`, `SES_REGION` | The same three settings under names AWS Amplify accepts |
+| `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`, `SES_REGION` | The SES settings under names AWS Amplify accepts (email only) |
 | `CRON_SECRET` | Shared secret for `/api/cron/weekly-digest` |
 
 Notes:
 
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` maps to the Supabase publishable or anon key.
-- `SUPABASE_SERVICE_ROLE_KEY` maps to the Supabase secret or service-role key.
-- Never expose `SUPABASE_SERVICE_ROLE_KEY` to the browser.
+- No variable is needed in the browser for the database or for sign-in: there
+  are no public keys any more.
+- The IAM user behind `AWS_ACCESS_KEY_ID` needs, besides the SES permissions
+  below, `s3:PutObject` and `s3:GetObject` on
+  `arn:aws:s3:::<bucket>/evidence/*`. The bucket stays private (no public
+  access, no bucket policy for anonymous reads).
+
+## Evidence photos
+
+Evidence images are stored under `evidence/<result id>/<timestamp>-<file name>`
+in the private bucket named by `EVIDENCE_S3_BUCKET` and served by the web app
+at `GET /api/evidence/<result id>/<file name>`, which streams the object from
+S3 (images only; long-lived cache headers, because a path never changes).
+`result_evidence.storage_path` holds `<result id>/<timestamp>-<file name>`.
+Accepted types: JPEG, PNG, WebP, GIF, HEIC/HEIF and AVIF, up to 15 MB each.
+Without a bucket the same files go to `EVIDENCE_DIR` on local disk
+(`src/lib/evidence-storage.ts`).
 
 ## Email (Amazon SES)
 
@@ -288,49 +311,68 @@ The app cannot do any of this. In the SES console, in the chosen region:
 Then check it with Manage → Digests → send test digest. A message with
 attachments may be at most 40 MB through the SES v2 API.
 
-## Going live with Supabase
+## Setting up the database
 
-1. Create a Supabase project.
-2. Copy `.env.example` to `.env` and fill in the API and database values.
-3. Apply the schema:
+1. Create an empty Postgres database (14 or later) and a role that owns it.
+   The role needs no superuser rights and creates no roles.
+2. Copy `.env.example` to `.env` and set `RDS_DATABASE_URL` (and `DATABASE_URL`
+   / `DIRECT_URL` to the same database for the Prisma CLI).
+3. Build the schema. On an **empty** database run
+
+   ```bash
+   TARGET_URL=postgresql://… deploy/ansible/files/build-schema.sh
+   ```
+
+   which applies every migration in numeric order and records them. (Prisma
+   alone cannot do the first build: it sorts migration folders as text, and
+   the early migrations were written for Supabase.) On a database that
+   already has the schema, apply new migrations with
 
    ```bash
    yarn db:deploy
    ```
 
-4. Restart the app. Sectors, MDAs, indicators and results are then entered
-   through `/manage`.
+4. Start the app and open `/login`: with no account in the database it offers
+   "Create the first account", which becomes the Super Admin. Or create one
+   from a terminal: `node scripts/set-admin-login.mjs you@example.com` (hidden
+   password prompt; also resets a forgotten password).
 
-The Prisma schema of record lives at `prisma/schema.prisma`. A plain-SQL
-reference copy is kept at `supabase/schema.sql`.
+The Prisma schema of record lives at `prisma/schema.prisma`.
 
 ## Signing in
 
-`/login` is the sign-in page for the Manage console. Sessions are Supabase
-Auth sessions held in a server-side cookie, and there are two ways in:
+`/login` is the sign-in page for the Manage console. Accounts and sessions
+live in the dashboard's own database (`app_users`, `app_sessions`;
+`src/lib/auth.ts`). Passwords are stored as bcrypt hashes. A session is a
+random token of which only the SHA-256 is stored; the browser holds it in an
+httpOnly cookie (`abia_session`, 30 days, renewed while in use), the phone
+apps send it as a bearer token (90 days). Ten wrong passwords for one address
+lock sign-in for that address for 15 minutes. There are two ways in:
 
 - **Email and password.** Accounts are created by a Super Admin under
-  Manage → Users. This always works and is the fallback if Microsoft sign-in
-  is unavailable.
+  Manage → Users, who can also set or reset any account's password there (the
+  account is then signed out everywhere). This always works and is the
+  fallback if Microsoft sign-in is unavailable.
 - **Sign in with Microsoft** (Office 365 / Microsoft Entra ID work accounts).
   The button appears once the client ID, the client secret and at least one
   allow-list are set (see below).
 
 What an account may do is decided by its role in `manage_user_roles`, not by
 how it signed in. **A person who signs in with Microsoft for the first time
-gets no role**: they are a view-only Guest, the same as any account without a
-role, until a Super Admin opens Manage → Users, finds them (the row reads
+gets no role**: an account is created for their verified email address with
+no password, and they are a view-only Guest, the same as any account without
+a role, until a Super Admin opens Manage → Users, finds them (the row reads
 "Signs in with Microsoft") and saves a role. No role is ever granted
 automatically.
 
 If a Super Admin has already created a password account for someone, and that
-person later signs in with Microsoft using the same email address, Supabase
-links the two: it is one account with one role.
+person later signs in with Microsoft using the same email address, it is the
+same account with the same role: the verified email address is the link.
 
 ### How Microsoft sign-in works
 
-The dashboard talks to Microsoft itself, so Microsoft sends people back to the
-dashboard's own address, never to a Supabase address:
+The dashboard talks to Microsoft itself, and Microsoft sends people back to
+the dashboard's own address:
 
 1. `/login` sends the browser to Microsoft's sign-in page
    (authorization-code flow with PKCE, a state value and a nonce, kept for ten
@@ -341,8 +383,9 @@ dashboard's own address, never to a Supabase address:
    server and are never logged.
 4. The server verifies the ID token (Microsoft's signature, audience, issuer,
    nonce, expiry) and applies the allow-lists described below.
-5. Only then is the ID token handed to Supabase (`signInWithIdToken`), which
-   creates the session.
+5. Only then does the server find the account with that verified email
+   address (or create a role-less one) and start its session, the same kind a
+   password sign-in starts.
 
 An account that fails step 3 or 4 never gets a session or a user record.
 
@@ -371,12 +414,11 @@ address it vouches for with the `xms_edov` claim (the email's domain is
 verified by the tenant the account lives in). The dashboard refuses any
 Microsoft sign-in whose token does not carry `xms_edov: true`, whichever
 lists are set. This protects the domain list from spoofing, and it protects
-existing accounts: Supabase joins accounts that share an email address, so an
-unverified address could otherwise be used to take over a password account.
+existing accounts: accounts are joined by email address, so an unverified
+address could otherwise be used to take over a password account.
 
-Supabase itself does not limit tenants: it accepts a Microsoft ID token from
-any tenant as long as it was issued for the configured client ID. The checks
-above are the gate.
+Nothing else stands between Microsoft and a session. The checks above are the
+gate.
 
 ### Setting up Microsoft sign-in
 
@@ -393,8 +435,8 @@ The app registration already exists:
 | Home page URL | `https://dashboard.abiaworkspace.com` |
 
 The remaining steps can only be done by the owner: they need the owner's
-Microsoft directory, the Supabase project, the AWS Amplify console, and a
-secret that must not be shared or pasted into a chat.
+Microsoft directory, the server's production settings, and a secret that must
+not be shared or pasted into a chat.
 
 **1. Finish the app registration** (owner; entra.microsoft.com → App
 registrations → Abia Dashboard)
@@ -426,35 +468,16 @@ registrations → Abia Dashboard)
 - Certificates & secrets → New client secret. Copy the secret's **Value**
   (not the Secret ID) straight away; it is shown once. Note the expiry date:
   Microsoft sign-in stops working when the secret expires, until a new one is
-  put into Amplify.
+  put into the server's settings.
 - Authentication: leave the implicit-grant boxes ("Access tokens", "ID
   tokens") unticked.
 - Only for local development: add a second Web redirect URI,
   `http://localhost:7401/auth/callback`. It is not registered today, so
   Microsoft sign-in cannot be completed on a developer machine.
 
-**2. Switch on the provider in Supabase** (owner; Dashboard → Authentication
-→ Sign In / Providers → Azure)
-
-Supabase has to know the app so it can accept the ID token:
-
-- Enable the Azure provider.
-- Application (client) ID: `faed6bb6-c265-4df6-9ea1-7a1c1b03bbab`. It must be
-  exactly the same value as `MICROSOFT_SSO_CLIENT_ID`, or Supabase refuses the
-  token.
-- Secret Value: the dashboard form asks for one; enter the client secret's
-  Value. Supabase does not use it for this flow.
-- Azure Tenant URL: leave empty (the default, `common`). It is not used for
-  this flow.
-
-Nothing needs adding to Supabase's redirect allow-list, and the Supabase
-address (`https://<project-ref>.supabase.co/auth/v1/callback`) must **not** be
-registered in Entra.
-
-**3. Give the app its settings** (owner; AWS Amplify → Hosting → Environment
-variables for production, `.env` locally), then redeploy. `amplify.yml` copies
-them into the server runtime. All are server-only; none is sent to the
-browser.
+**2. Give the app its settings** (owner; `deploy/ansible/.env.production` for
+production, `.env` locally), then redeploy. All are server-only; none is sent
+to the browser.
 
 | Variable | Value |
 | --- | --- |
@@ -473,7 +496,7 @@ tenant ID staff sign in with. A tenant's ID is shown in that organisation's
 Entra admin centre (Overview → Tenant ID); setting it is the firmer of the two
 rules.
 
-**4. Consent in the staff's own organisation**
+**3. Consent in the staff's own organisation**
 
 The portal shows this caveat on the registration: "End users cannot grant
 consent to newly registered multitenant apps without verified publishers."
@@ -490,7 +513,7 @@ administrator has to approve the Abia Dashboard app…" until that is done.
 Getting the publisher verified (Microsoft Partner Network) removes the caveat
 but is not required.
 
-**5. Check it**
+**4. Check it**
 
 Open `/login`, choose Sign in with Microsoft and sign in with a work account
 from an allowed tenant or domain. The first time you should land back on
@@ -503,10 +526,10 @@ Messages you may see on `/login`:
 
 | Message | Meaning |
 | --- | --- |
-| "Microsoft sign-in is not switched on yet" | The Azure provider is disabled in Supabase (step 2). |
-| "The sign-in service could not be reached" | Supabase Auth did not answer, for example while the project is paused or restricted. |
+| "Microsoft sign-in is not set up for this site yet" | The client ID, the secret or both allow-lists are missing (step 2). |
+| "Microsoft sign-in could not be completed" | The account or its session could not be saved: the database did not answer. |
 | "Microsoft sign-in was cancelled…" | The person closed the Microsoft prompt or declined. |
-| "Your organisation's Microsoft administrator has to approve the Abia Dashboard app…" | The person's tenant requires admin consent (step 4). |
+| "Your organisation's Microsoft administrator has to approve the Abia Dashboard app…" | The person's tenant requires admin consent (step 3). |
 | "That Microsoft account is not allowed to sign in here" | The account's tenant is not in `MICROSOFT_SSO_ALLOWED_TENANT_IDS`. |
 | "Accounts at … are not allowed to sign in here" | The email domain is not in `MICROSOFT_SSO_ALLOWED_DOMAINS`. |
 | "Personal Microsoft accounts cannot sign in here" | A personal account was used and they are not enabled. |
@@ -515,8 +538,7 @@ Messages you may see on `/login`:
 | "…returned something this site could not verify" | The token failed signature, audience or issuer verification. |
 | "…does not belong to this browser session" | The state or nonce did not match: the link was opened in another browser, or replayed. Start again. |
 | "…did not complete, or took longer than ten minutes" | The attempt's cookie expired or was missing. Start again. |
-| "Microsoft did not accept this site's sign-in credentials…" | `MICROSOFT_SSO_CLIENT_SECRET` is wrong or has expired (step 1, new secret; step 3). |
-| "…not fully set up (the client ID in Supabase does not match)" | The client ID in Supabase differs from `MICROSOFT_SSO_CLIENT_ID` (step 2). |
+| "Microsoft did not accept this site's sign-in credentials…" | `MICROSOFT_SSO_CLIENT_SECRET` is wrong or has expired (step 1, new secret; step 2). |
 
 If Microsoft itself shows an error page saying the redirect URI does not match
 (AADSTS50011), the address the dashboard is being opened at is not a redirect
@@ -525,6 +547,28 @@ URI registered on the app.
 Signing out of the dashboard does not sign the person out of Microsoft. The
 Microsoft account picker is shown on every sign-in so that people sharing a
 computer can choose their own account.
+
+## API for the phone apps
+
+The PWA and the native app sign in and save through these routes. They send
+`Authorization: Bearer <token>`, never cookies, and any origin may call them
+(CORS `*`). Errors are `{ "error": "<message>" }` with a 4xx/5xx status.
+
+| Route | Request | Response |
+| --- | --- | --- |
+| `POST /api/auth/sign-in` | `{ email, password, client?: "pwa" \| "native" }` | `{ token, expiresAt, user: { id, email, fullName }, access: { role, mdaIds, lgaIds } }` |
+| `GET /api/auth/session` | bearer token | `{ user: { id, email, fullName }, access: { role, mdaIds, lgaIds } }`, or 401 |
+| `POST /api/auth/sign-out` | bearer token | `{ ok: true }` |
+| `POST /api/results` | `{ indicatorId, timePeriodId, entityId?, lgaId?, overrideNote?, abiaValue, nigeriaValue?, notes? }` | `{ resultId }` |
+| `POST /api/results/<resultId>/evidence` | multipart: `file` (image), `caption?` | `{ evidence: { id, resultId, storagePath, caption, url } }` |
+| `GET /api/evidence/<result id>/<file>` | none (public) | the image |
+
+`POST /api/results` applies the same rules as the Manage console: the
+account's role and MDA / LGA assignments must cover the location (403
+otherwise), the location must match where the indicator is collected, the
+value must fit the indicator's type, and the reporting period must have the
+indicator's frequency (400 with the reason). Saving the same indicator, period
+and location again updates the earlier result.
 
 ## Data entry and admin workflows
 
@@ -568,7 +612,7 @@ API routes.
 
 ## Database model
 
-The Supabase database includes the following main tables:
+The database includes the following main tables:
 
 - `sectors`
 - `lgas`
@@ -580,9 +624,14 @@ The Supabase database includes the following main tables:
 - `time_periods`
 - `results`
 - `result_evidence`
+- `app_users`, `app_sessions` (accounts and sessions)
+- `manage_user_roles`, `manage_user_mdas`, `manage_user_lgas` (who may do what)
+- `api_keys`, `digest_subscriptions`, `pwa_release_config`
 
-Prisma is currently used as the migration and schema tool. Runtime reads and
-writes are handled through Supabase clients rather than Prisma Client.
+Prisma is used as the migration and schema tool only. Runtime reads and writes
+are plain SQL through `pg` (`src/lib/db.ts`). Row level security is off: the
+web app is the database's only client and checks every write itself
+(`src/lib/manage-access.ts`).
 
 ## Scripts
 
@@ -601,7 +650,7 @@ writes are handled through Supabase clients rather than Prisma Client.
 ```text
 prisma/               Prisma schema and migrations
 scripts/              Utility scripts
-supabase/             SQL schema reference
+supabase/             SQL schema reference from the Supabase era (historical)
 src/app/              App Router pages and API routes
 src/components/       Layout, charts, forms and score UI
 src/lib/              Data loading, scoring, reports and helpers
@@ -609,7 +658,7 @@ src/lib/              Data loading, scoring, reports and helpers
 
 ## Current limitations
 
-- live-mode writes rely on the presence of `SUPABASE_SERVICE_ROLE_KEY`
+- the sign-in throttle is kept in memory, per server process
 - dataset management currently supports create and delete flows, but not full
   edit/update flows for every config record
 - there is no `/entities` index page yet

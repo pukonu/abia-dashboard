@@ -3,7 +3,9 @@
 #   make deploy-rollback                               # the release before the current one
 #   make deploy-rollback DEPLOY_ARGS="-e to=20261028153000"
 #
-# The database is Supabase and is not touched.
+# The database (RDS) is not touched: a migration applied for the newer release
+# stays applied. Releases from before migration 24_app_auth cannot sign anyone
+# in against a database that has it (they expect Supabase Auth).
 
 - name: Roll back the Abia Executive Dashboard
   hosts: abia_dashboard
