@@ -4,7 +4,7 @@ import { DATASET_ICONS } from "@/components/manage/dataset-icons";
 import RecordFormModal from "@/components/manage/RecordFormModal";
 import StatCard from "@/components/manage/StatCard";
 import { CardList, Crumbs, EmptyState, PageHeader, RowLink, Tabs } from "@/components/ui";
-import { loadDashboardData } from "@/lib/datasource";
+import { loadFullDashboardData } from "@/lib/datasource";
 import { requireSuperAdmin } from "@/lib/manage-access";
 import {
   facilityFormContext,
@@ -27,7 +27,7 @@ export default async function DatasetPage({
   const spec = getDataset(dataset);
   if (!spec) notFound();
 
-  const data = await loadDashboardData();
+  const data = await loadFullDashboardData();
   const live = data.available;
   const rows = spec.list(data);
   const tab = rawTab === "records" ? "records" : "overview";

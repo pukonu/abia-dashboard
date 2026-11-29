@@ -26,7 +26,9 @@ export interface PublicSnapshot {
 export async function loadPublicSnapshot(): Promise<PublicSnapshot> {
   const data = await loadDashboardData();
   if (!data.available) throw new DataUnavailableError();
-  return { data, c: computeDashboard(data) };
+  // c.data is the snapshot without disabled agencies and what they are responsible for.
+  const c = computeDashboard(data);
+  return { data: c.data, c };
 }
 
 export function publicMeta(snapshot: PublicSnapshot) {

@@ -1,3 +1,4 @@
+import { withoutInactiveAgencies } from "./visibility";
 import { cache } from "react";
 import { isDatabaseConfigured, isMissingRelationError, query } from "./db";
 import { normalizeCollectionFields } from "./indicator-collection";
@@ -235,7 +236,18 @@ async function readDashboardData(): Promise<DashboardData> {
  * `loadDashboardData()`; React's request cache makes them share a single read
  * of the database instead of fetching every table twice.
  */
-export const loadDashboardData = cache(readDashboardData);
+/**
+ * Everything in the database, disabled agencies included. Only for the Manage
+ * screens that list and edit the framework, so a disabled agency can still be
+ * found and switched back on.
+ */
+export const loadFullDashboardData = cache(readDashboardData);
+
+/**
+ * The snapshot every page, report, API and the digest work from: the full
+ * read without disabled agencies and what they are responsible for.
+ */
+export const loadDashboardData = cache(async () => withoutInactiveAgencies(await loadFullDashboardData()));
 
 /**
  * Whether the published figures are still provisional. They are until the

@@ -5,7 +5,7 @@ import { DatasetIcon } from "@/components/manage/dataset-icons";
 import GhostTitleField from "@/components/manage/GhostTitleField";
 import RecordFormModal from "@/components/manage/RecordFormModal";
 import { CardList, Crumbs, EmptyState, RowLink, Tabs } from "@/components/ui";
-import { loadDashboardData } from "@/lib/datasource";
+import { loadFullDashboardData } from "@/lib/datasource";
 import { requireSuperAdmin } from "@/lib/manage-access";
 import { formatScoreOptionsText } from "@/lib/indicator-input";
 import {
@@ -34,7 +34,7 @@ export default async function RecordDetailPage({
   const spec = getDataset(dataset);
   if (!spec) notFound();
 
-  const data = await loadDashboardData();
+  const data = await loadFullDashboardData();
   const live = data.available;
   const record = findRecord(data, spec, id);
   if (!record) notFound();
