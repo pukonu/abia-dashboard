@@ -11,6 +11,13 @@
   --border-soft: #f4f4f5;
   --abia-green: #14683c;
   --abia-green-dark: #0c4f2c;
+  /* Abia State red: the public website (home, Developers, Support). */
+  --abia-red: #8f1a22;
+  --abia-red-dark: #5e0f16;
+  --abia-red-soft: #f2a6ab;
+  /* Sand: the public website's footer ground. */
+  --sand-200: #ebe5d8;
+  --sand-300: #ddd4c2;
   color-scheme: light;
 }
 
@@ -29,6 +36,11 @@
   --color-foreground: var(--foreground);
   --color-abia: var(--abia-green);
   --color-abia-dark: var(--abia-green-dark);
+  --color-civic: var(--abia-red);
+  --color-civic-dark: var(--abia-red-dark);
+  --color-civic-soft: var(--abia-red-soft);
+  --color-sand-200: var(--sand-200);
+  --color-sand-300: var(--sand-300);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-serif: var(--font-fraunces), "Lora", Georgia, serif;

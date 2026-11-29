@@ -5,10 +5,10 @@ import type { ReactNode } from "react";
 /**
  * Frame of the public website: the home page, Developers and Support.
  *
- * Reference direction: an institutional "public ledger" — a dark green opening
- * and closing band, a light reading middle, hairline rules instead of card
+ * Reference direction: an institutional "public ledger" — a dark zinc opening,
+ * a sand footer, a light reading middle, hairline rules instead of card
  * grids, mono stamps for labels and square "ticket" actions. It uses the
- * dashboard's own tokens (Abia green, zinc, Fraunces, Geist, Geist Mono).
+ * dashboard's own tokens (Abia red, zinc, Fraunces, Geist, Geist Mono).
  *
  * The dashboard itself (sectors, LGAs, indicators …) keeps the app shell with
  * its sidebar; AppShell hands these three paths to this frame instead.
@@ -63,8 +63,11 @@ const FOOTER: Array<{ title: string; links: Array<{ href: string; label: string 
   },
 ];
 
-/** Dark green ground shared by the masthead, hero, closing band and footer. */
-export const INK_BAND = "bg-[#0a2a1a] text-zinc-50";
+/** Dark zinc ground of the masthead, the home hero and the inner-page openers. */
+export const INK_BAND = "bg-zinc-950 text-zinc-50 dark:bg-zinc-900";
+
+/** Abia red, kept to one band (the administrators' call to action) and the top strip. */
+export const RED_BAND = "bg-civic-dark text-zinc-50";
 
 const container = "mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8";
 
@@ -73,7 +76,7 @@ export function Stamp({ children, inverse = false }: { children: ReactNode; inve
   return (
     <span
       className={`inline-block px-2.5 py-1.5 font-mono text-[11px] font-semibold uppercase leading-none tracking-[0.12em] ${
-        inverse ? "bg-zinc-50 text-[#0a2a1a]" : "bg-abia text-white"
+        inverse ? "bg-zinc-50 text-zinc-950" : "bg-civic text-white"
       }`}
     >
       {children}
@@ -84,10 +87,10 @@ export function Stamp({ children, inverse = false }: { children: ReactNode; inve
 type TicketTone = "solid" | "outline" | "on-dark" | "outline-on-dark";
 
 const TICKET_TONES: Record<TicketTone, string> = {
-  solid: "bg-abia text-white hover:bg-abia-dark",
+  solid: "bg-civic text-white hover:bg-civic-dark",
   outline:
     "border border-zinc-300 text-zinc-900 hover:border-zinc-900 dark:border-zinc-700 dark:text-zinc-100 dark:hover:border-zinc-300",
-  "on-dark": "bg-zinc-50 text-[#0a2a1a] hover:bg-white",
+  "on-dark": "bg-zinc-50 text-zinc-950 hover:bg-white",
   "outline-on-dark": "border border-white/30 text-zinc-50 hover:border-white",
 };
 
@@ -103,7 +106,7 @@ export function Ticket({
   external?: boolean;
   children: ReactNode;
 }) {
-  const className = `inline-flex min-h-11 items-center justify-center rounded-[2px] px-5 py-2.5 font-mono text-[12.5px] font-semibold uppercase tracking-[0.04em] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-abia ${TICKET_TONES[tone]}`;
+  const className = `inline-flex min-h-11 items-center justify-center rounded-[2px] px-5 py-2.5 font-mono text-[12.5px] font-semibold uppercase tracking-[0.04em] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-civic ${TICKET_TONES[tone]}`;
   return external ? (
     <a href={href} className={className}>
       {children}
@@ -181,8 +184,8 @@ export default function PublicSite({
       </a>
 
       <header className={INK_BAND}>
-        <div className="border-b border-white/10">
-          <div className={`${container} py-2 text-xs text-zinc-300`}>
+        <div className="bg-civic-dark">
+          <div className={`${container} py-2 text-xs text-zinc-100`}>
             An official website of the Government of Abia State
           </div>
         </div>
@@ -236,29 +239,29 @@ export default function PublicSite({
         {children}
       </main>
 
-      <footer className={INK_BAND}>
+      <footer className="border-t border-sand-300 bg-sand-200 text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">
         <div className={`${container} pb-10 pt-16`}>
-          <div className="flex flex-col gap-6 border-b border-white/15 pb-10 md:flex-row md:items-end md:justify-between">
+          <div className="flex flex-col gap-6 border-b border-zinc-900/15 dark:border-white/15 pb-10 md:flex-row md:items-end md:justify-between">
             <div className="display text-4xl font-medium leading-none sm:text-5xl">Abia State Dashboard</div>
-            <p className="display max-w-sm text-xl leading-snug text-zinc-300">
+            <p className="display max-w-sm text-xl leading-snug text-zinc-600 dark:text-zinc-300">
               How the state is performing against its targets, published for everyone.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-x-8 gap-y-10 py-10 md:grid-cols-4">
             {FOOTER.map((group) => (
               <div key={group.title}>
-                <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-500 dark:text-zinc-400">
                   {group.title}
                 </div>
                 <ul className="mt-4 space-y-2.5 text-sm">
                   {group.links.map((link) => (
                     <li key={link.href}>
                       {link.href.startsWith("/api/") ? (
-                        <a href={link.href} className="text-zinc-300 hover:text-white hover:underline">
+                        <a href={link.href} className="text-zinc-700 hover:text-zinc-950 hover:underline dark:text-zinc-300 dark:hover:text-white">
                           {link.label}
                         </a>
                       ) : (
-                        <Link href={link.href} className="text-zinc-300 hover:text-white hover:underline">
+                        <Link href={link.href} className="text-zinc-700 hover:text-zinc-950 hover:underline dark:text-zinc-300 dark:hover:text-white">
                           {link.label}
                         </Link>
                       )}
@@ -268,7 +271,7 @@ export default function PublicSite({
               </div>
             ))}
           </div>
-          <div className="border-t border-white/15 pt-6 text-xs leading-relaxed text-zinc-400">
+          <div className="border-t border-zinc-900/15 dark:border-white/15 pt-6 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
             Government of Abia State. Figures are entered by ministries, agencies and local government officers and
             are updated as they report. When you reuse a figure, cite “Abia State Dashboard” and the date you
             retrieved it.

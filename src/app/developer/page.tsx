@@ -30,7 +30,7 @@ const SECTIONS = [
 
 function Code({ children, label }: { children: string; label?: string }) {
   return (
-    <figure className="my-5 overflow-hidden rounded-[3px] border border-zinc-800 bg-[#0b1410]">
+    <figure className="my-5 overflow-hidden rounded-[3px] border border-zinc-800 bg-[#17110f]">
       {label && (
         <figcaption className="border-b border-white/10 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.1em] text-zinc-400">
           {label}
@@ -55,7 +55,7 @@ function Part({ id, title, children }: { id: string; title: string; children: Re
   return (
     <section id={id} className="scroll-mt-24 border-t border-zinc-200 py-12 first:border-t-0 first:pt-0 dark:border-zinc-800">
       <h2 className="display text-3xl font-medium leading-tight text-zinc-950 dark:text-zinc-50">{title}</h2>
-      <div className="mt-5 space-y-4 text-[15px] leading-relaxed text-zinc-700 dark:text-zinc-300 [&_a]:font-medium [&_a]:text-abia [&_a]:underline dark:[&_a]:text-emerald-400">
+      <div className="mt-5 space-y-4 text-[15px] leading-relaxed text-zinc-700 dark:text-zinc-300 [&_a]:font-medium [&_a]:text-civic [&_a]:underline dark:[&_a]:text-civic-soft">
         {children}
       </div>
     </section>
@@ -112,7 +112,7 @@ export default function DeveloperPage() {
                   <li key={section.id}>
                     <a
                       href={`#${section.id}`}
-                      className="-ml-px block border-l border-transparent pl-4 text-zinc-600 hover:border-abia hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
+                      className="-ml-px block border-l border-transparent pl-4 text-zinc-600 hover:border-civic hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
                     >
                       {section.label}
                     </a>

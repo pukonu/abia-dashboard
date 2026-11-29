@@ -2,7 +2,7 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { TrendChart } from "@/components/charts";
 import { formatIndicatorMetric } from "@/components/indicator-result-line";
-import PublicSite, { INK_BAND, Section, SectionHeading, Stamp, Ticket } from "@/components/public/PublicSite";
+import PublicSite, { INK_BAND, RED_BAND, Section, SectionHeading, Stamp, Ticket } from "@/components/public/PublicSite";
 import { DeltaTag, ScoreBadge } from "@/components/score";
 import { loadDashboardData } from "@/lib/datasource";
 import { latestDataDate } from "@/lib/public-data";
@@ -84,7 +84,7 @@ export default async function HomePage() {
         {ledger.length > 0 && (
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-0 hidden select-none overflow-hidden font-mono md:block text-[11px] leading-[1.9] text-emerald-200/25"
+            className="pointer-events-none absolute inset-0 hidden select-none overflow-hidden font-mono md:block text-[11px] leading-[1.9] text-zinc-100/15"
             style={{
               maskImage: "linear-gradient(100deg, transparent 0%, transparent 42%, #000 78%)",
               WebkitMaskImage: "linear-gradient(100deg, transparent 0%, transparent 42%, #000 78%)",
@@ -163,7 +163,7 @@ export default async function HomePage() {
               A weighted composite of {reported.length} reported indicators across {data.sectors.length} sectors.
               Each indicator is scored from 0 to 100 by how close its latest figure is to its official target.
               Indicators with no report yet are left out, not counted as zero.{" "}
-              <Link href="/support#scores" className="font-medium text-abia underline dark:text-emerald-400">
+              <Link href="/support#scores" className="font-medium text-civic underline dark:text-civic-soft">
                 How scores work
               </Link>
             </p>
@@ -174,7 +174,7 @@ export default async function HomePage() {
             </div>
             <TrendChart
               points={trendPoints}
-              series={[{ key: "State", name: "State composite", color: "#14683c" }]}
+              series={[{ key: "State", name: "State composite", color: "#8f1a22" }]}
               height={240}
             />
           </div>
@@ -333,7 +333,7 @@ export default async function HomePage() {
               <p className="mt-3 flex-1 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{item.body}</p>
               <Link
                 href={item.href}
-                className="mt-5 inline-flex items-center gap-1.5 font-mono text-[12.5px] font-semibold uppercase tracking-[0.04em] text-abia hover:underline dark:text-emerald-400"
+                className="mt-5 inline-flex items-center gap-1.5 font-mono text-[12.5px] font-semibold uppercase tracking-[0.04em] text-civic hover:underline dark:text-civic-soft"
               >
                 {item.action}
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
@@ -344,7 +344,7 @@ export default async function HomePage() {
       </Section>
 
       {/* Closing band: the one action for administrators */}
-      <div id="administrators" className={`${INK_BAND} scroll-mt-24 border-b border-white/10`}>
+      <div id="administrators" className={`${RED_BAND} scroll-mt-24`}>
         <div className={`${container} grid gap-10 py-16 sm:py-20 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-center`}>
           <div>
             <Stamp inverse>For administrators</Stamp>
