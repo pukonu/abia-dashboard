@@ -1,14 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireSuperAdmin } from "@/lib/manage-access";
-import { createServerSupabase } from "@/lib/supabase-auth";
+import { getMicrosoftSsoConfig, MICROSOFT_PROVIDER, SSO_NEXT_COOKIE } from "@/lib/microsoft-sso";
+import { safeManagePath } from "@/lib/safe-next";
+import { createServerSupabase, isAuthConfigured } from "@/lib/supabase-auth";
 import { getAdminClient } from "@/lib/supabase-admin";
-
-function safeManagePath(value: string | null | undefined): string {
-  return value && value.startsWith("/manage") ? value : "/manage";
-}
 
 function asString(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
@@ -34,6 +33,105 @@ export async function signInManageUser(formData: FormData) {
   }
 
   redirect(next);
+}
+
+/**
+ * Asks Supabase Auth whether its Microsoft (Azure) provider is switched on.
+ * Returns null when the auth service cannot be reached.
+ */
+async function isMicrosoftProviderEnabled(): Promise<boolean | null> {
+  try {
+    const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/settings`, {
+      headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return null;
+    const settings = (await response.json()) as { external?: Record<string, unknown> };
+    return settings.external?.[MICROSOFT_PROVIDER] === true;
+  } catch {
+    return null;
+  }
+}
+
+/** Origin of the site as the browser sees it, for the address Microsoft sends people back to. */
+async function siteOrigin(): Promise<string | null> {
+  const requestHeaders = await headers();
+  const candidates = [
+    requestHeaders.get("origin"),
+    (() => {
+      const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
+      if (!host) return null;
+      const proto = requestHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+      return `${proto.split(",")[0].trim()}://${host.split(",")[0].trim()}`;
+    })(),
+    process.env.NEXT_PUBLIC_APP_URL,
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const url = new URL(candidate);
+      if (url.protocol === "http:" || url.protocol === "https:") return url.origin;
+    } catch {
+      // Not a URL; try the next source.
+    }
+  }
+  return null;
+}
+
+/**
+ * Starts "Sign in with Microsoft": sends the browser to Microsoft through
+ * Supabase Auth (PKCE). Microsoft returns to `/auth/callback`, which finishes
+ * the sign-in and applies the tenant rule.
+ */
+export async function signInWithMicrosoft(formData: FormData) {
+  const next = safeManagePath(asString(formData.get("next")));
+  const backWith = (message: string) => `/login?next=${encodeURIComponent(next)}&err=${encodeURIComponent(message)}`;
+
+  if (!isAuthConfigured() || !getMicrosoftSsoConfig()) {
+    redirect(backWith("Microsoft sign-in is not set up for this site yet. Use your email and password."));
+  }
+  const enabled = await isMicrosoftProviderEnabled();
+  if (enabled === null) {
+    redirect(backWith("The sign-in service could not be reached. Try again shortly, or use your email and password."));
+  }
+  if (!enabled) {
+    redirect(backWith("Microsoft sign-in is not switched on yet. Use your email and password, or ask the administrator to enable it."));
+  }
+  const origin = await siteOrigin();
+  if (!origin) {
+    redirect(backWith("Could not work out this site's address to start Microsoft sign-in."));
+  }
+
+  let url: string | null = null;
+  try {
+    const supabase = await createServerSupabase();
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: MICROSOFT_PROVIDER,
+      options: {
+        redirectTo: `${origin}/auth/callback`,
+        // Supabase needs the email claim; the account picker lets people on a shared PC choose who they are.
+        scopes: "email",
+        queryParams: { prompt: "select_account" },
+      },
+    });
+    if (!error) url = data.url;
+  } catch {
+    url = null;
+  }
+  if (!url) {
+    redirect(backWith("Could not start Microsoft sign-in. Try again, or use your email and password."));
+  }
+
+  const cookieStore = await cookies();
+  cookieStore.set(SSO_NEXT_COOKIE, next, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/auth/callback",
+    maxAge: 600,
+  });
+  redirect(url);
 }
 
 export async function signOutManageUser() {
