@@ -2,8 +2,9 @@
 -- does this).
 --
 -- Migrations 1–22 were written for Supabase and reference auth.users and
--- auth.uid(). This creates just enough of a stand-in for them to replay, and
--- gives the copied accounts somewhere to live until sign-in moves off Supabase.
+-- auth.uid(). This creates just enough of a stand-in for them to replay.
+-- Migration 24_app_auth moves any accounts in it to app_users and drops it
+-- again, so a finished build has no auth schema.
 --
 -- The Supabase role "authenticated" is deliberately not created: the app's
 -- role on RDS may not create roles. build-schema.sh points the four policies

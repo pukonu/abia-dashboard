@@ -153,8 +153,46 @@ model Mda {
   @@map("mdas")
 }
 
-/// Management role for a Supabase Auth user. The referenced auth.users row is
-/// maintained by Supabase, so this model intentionally has no Prisma relation.
+/// An account that can sign in (migration 24_app_auth; replaced Supabase Auth).
+/// `passwordHash` is bcrypt; null means the account signs in with Microsoft
+/// only. Email is unique case-insensitively (index on lower(email), created in
+/// the migration because Prisma cannot express it).
+model AppUser {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email             String
+  passwordHash      String?   @map("password_hash")
+  fullName          String?   @map("full_name")
+  /// 'password' or 'microsoft': how the account was created
+  authProvider      String    @default("password") @map("auth_provider")
+  microsoftSignInAt DateTime? @map("microsoft_sign_in_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  lastSignInAt      DateTime? @map("last_sign_in_at") @db.Timestamptz
+
+  sessions AppSession[]
+
+  @@map("app_users")
+}
+
+/// A signed-in session. Only the SHA-256 of the token is stored. `client` is
+/// 'web' (httpOnly cookie), 'pwa' or 'native' (bearer token).
+model AppSession {
+  tokenHash  String   @id @map("token_hash")
+  userId     String   @map("user_id") @db.Uuid
+  client     String   @default("web")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  lastUsedAt DateTime @default(now()) @map("last_used_at") @db.Timestamptz
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz
+
+  user AppUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_app_sessions_user_id")
+  @@index([expiresAt], map: "idx_app_sessions_expires_at")
+  @@map("app_sessions")
+}
+
+/// Management role of an account. `user_id` references app_users (on delete
+/// cascade, set in migration 24_app_auth); no Prisma relation is declared.
 model ManageUserRole {
   userId    String     @id @map("user_id") @db.Uuid
   role      ManageRole @default(guest)
@@ -456,7 +494,7 @@ model PwaReleaseConfig {
 
 /// API key for the publishing API (POST /api/v1/results). Acts on behalf of
 /// one Manage user and inherits their role and assignments. Only the SHA-256
-/// hash is stored. Not exposed via RLS — service role only (migration 22).
+/// hash is stored. `user_id` references app_users (migrations 22 and 24_app_auth).
 model ApiKey {
   id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId     String    @map("user_id") @db.Uuid

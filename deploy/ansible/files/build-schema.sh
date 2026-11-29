@@ -9,7 +9,9 @@
 #
 # The four phone-capture policies in migration 18 are created for PUBLIC, not
 # the Supabase role "authenticated": they can never pass here (auth.uid() is
-# null) and the table owner is not subject to them.
+# null) and the table owner is not subject to them. Migration 24_app_auth then
+# drops every policy, row level security and the stand-in auth schema: the
+# webapp is the only client and checks writes itself.
 #
 # Run by push-data.yml. Needs psql. Refuses a database that already has tables.
 set -euo pipefail
