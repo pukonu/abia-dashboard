@@ -3,7 +3,7 @@
 Abia State Dashboard is a mobile-first executive performance dashboard for the
 Government of Abia State. It aggregates sector performance into a single
 statewide view, supports drill-down by sector, MDA, LGA, entity and indicator,
-and can run either against a built-in demo dataset or a live Supabase backend.
+and reads from a Supabase (Postgres) backend, its only source of data.
 
 The app is built with Next.js App Router, React 19, TypeScript, Tailwind CSS 4,
 Supabase and Prisma migrations.
@@ -44,8 +44,8 @@ scores for:
 - Executive overview page with a composite state score, trend chart, sector
   summary and attention list
 - Sector, LGA, MDA, entity and indicator drill-down pages
-- Demo mode with seeded sample data so the UI works with zero setup
-- Live mode backed by Supabase Postgres
+- Backed by Supabase Postgres, with an honest "data temporarily unavailable"
+  state (never invented figures) when the database cannot be read
 - Result entry forms and CSV bulk upload
 - Evidence image upload for result records
 - PDF report generation for state, sector and LGA views
@@ -75,29 +75,23 @@ scores for:
 
 ### API routes
 
-- `POST /api/data-mode` - switch between demo and live mode
 - `GET /api/csv-template` - download a prefilled CSV template
 - `GET /api/reports/state` - state PDF report
 - `GET /api/reports/sector/[slug]` - sector PDF report
 - `GET /api/reports/lga/[id]` - LGA PDF report
 
-## Data modes
+## Data source
 
-The app supports two data sources:
+The database is the only source of data. The app reads from Supabase using the
+public client keys and performs writes through server actions using the
+service role key. There is no demo dataset and no demo/live switch.
 
-### Demo mode
-
-No environment variables are required. The app serves a built-in demo dataset so
-all screens render immediately.
-
-### Live mode
-
-The app reads from Supabase using the public client keys and performs writes
-through server actions using the service role key. The active mode can be
-toggled from the sidebar or mobile header.
-
-If Supabase is configured, the app defaults to live mode unless the user has
-explicitly chosen demo mode via cookie.
+If the database cannot be read (not configured, down or restricted), the app
+shows "The dashboard's data is temporarily unavailable. Please try again
+shortly." instead of any figures, the open data API under `/api/v1` answers
+`503 data_unavailable`, and `/api/snapshot` answers `503` so the phone apps
+keep their last synced copy. A reachable but empty database shows the normal
+empty states.
 
 ## Scoring model
 
@@ -170,7 +164,7 @@ measured in each LGA.
 
 - Node.js 20 recommended
 - Yarn via Corepack
-- A Supabase project if you want to use live mode
+- A Supabase project (the app has no data without one)
 
 ### Install and run
 
@@ -182,7 +176,8 @@ yarn dev
 
 Open [http://localhost:7401](http://localhost:7401).
 
-With no configuration, the app runs in demo mode with built-in sample data.
+Without database credentials in `.env` the app starts but shows the "data
+temporarily unavailable" state on every page.
 
 ## Environment variables
 
@@ -214,14 +209,8 @@ Notes:
    yarn db:deploy
    ```
 
-4. Optionally generate a seed SQL file from the demo dataset:
-
-   ```bash
-   yarn seed:generate
-   ```
-
-5. Load `supabase/seed.sql` into Supabase if you want starter data.
-6. Restart the app and switch the UI to Live mode.
+4. Restart the app. Sectors, MDAs, indicators and results are then entered
+   through `/manage`.
 
 The Prisma schema of record lives at `prisma/schema.prisma`. A plain-SQL
 reference copy is kept at `supabase/schema.sql`.
@@ -253,7 +242,7 @@ The CSV template endpoint can generate both state-level and entity-level import
 templates. Blank `abia_value` rows are skipped, and existing matching results
 are updated.
 
-In demo mode, management forms are visible but writes are disabled.
+Management forms are disabled while the database cannot be read.
 
 ## Reports
 
@@ -292,7 +281,6 @@ writes are handled through Supabase clients rather than Prisma Client.
 | `yarn build` | Build the app |
 | `yarn start` | Start the production server on port 7401 |
 | `yarn lint` | Run ESLint |
-| `yarn seed:generate` | Generate `supabase/seed.sql` from demo data |
 | `yarn db:migrate` | Create and apply a Prisma development migration |
 | `yarn db:deploy` | Apply committed Prisma migrations |
 | `yarn db:push` | Push schema changes without creating a migration |
@@ -301,11 +289,11 @@ writes are handled through Supabase clients rather than Prisma Client.
 
 ```text
 prisma/               Prisma schema and migrations
-scripts/              Utility scripts, including demo seed generation
-supabase/             SQL schema reference and generated seed SQL
+scripts/              Utility scripts
+supabase/             SQL schema reference
 src/app/              App Router pages and API routes
 src/components/       Layout, charts, forms and score UI
-src/lib/              Data loading, scoring, reports, demo data and helpers
+src/lib/              Data loading, scoring, reports and helpers
 ```
 
 ## Current limitations
