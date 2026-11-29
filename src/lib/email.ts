@@ -84,7 +84,11 @@ export type EmailMessage = {
   subject: string;
   html: string;
   text: string;
-  attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>;
+  /**
+   * With `contentId`, the file is embedded inline and the HTML can show it as
+   * `<img src="cid:<contentId>">`, so it appears without loading remote images.
+   */
+  attachments?: Array<{ filename: string; content: Buffer; contentType?: string; contentId?: string }>;
   /**
    * https URL that unsubscribes this recipient on both GET and POST. Sets the
    * List-Unsubscribe and List-Unsubscribe-Post (RFC 8058 one-click) headers.
@@ -119,7 +123,9 @@ export function buildSendEmailInput(opts: EmailMessage): SendEmailCommandInput {
                 // The SDK base64-encodes the bytes on the wire.
                 RawContent: new Uint8Array(a.content),
                 ContentType: a.contentType ?? "application/pdf",
-                ContentDisposition: "ATTACHMENT" as const,
+                ...(a.contentId
+                  ? { ContentDisposition: "INLINE" as const, ContentId: a.contentId }
+                  : { ContentDisposition: "ATTACHMENT" as const }),
                 ContentTransferEncoding: "BASE64" as const,
               })),
             }

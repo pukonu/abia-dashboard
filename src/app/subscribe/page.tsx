@@ -6,7 +6,7 @@ import { subscribeToDigest } from "./actions";
 export const metadata = {
   title: "Weekly digest",
   description:
-    "Subscribe by email to receive the State of Abia weekly digest — statewide indicators and sector dashboard PDFs every Friday.",
+    "Subscribe by email to receive the Abia Scorecard Digest — statewide indicators and sector dashboard PDFs every Friday.",
 };
 
 export default async function SubscribePage({

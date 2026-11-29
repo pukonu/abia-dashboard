@@ -63,6 +63,6 @@ export async function subscribeToDigest(formData: FormData) {
 
   redirect(
     "/subscribe?msg=" +
-      encodeURIComponent("You are subscribed. You will receive the State of Abia weekly digest every Friday.")
+      encodeURIComponent("You are subscribed. You will receive the Abia Scorecard Digest every Friday.")
   );
 }

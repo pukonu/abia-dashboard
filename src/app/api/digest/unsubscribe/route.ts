@@ -48,7 +48,7 @@ export async function GET(req: Request) {
   return htmlResponse(
     200,
     "Unsubscribed",
-    `You have been unsubscribed from the Abia weekly digest (${result.email}). You can resubscribe anytime at /subscribe.`
+    `You have been unsubscribed from the Abia Scorecard Digest (${result.email}). You can resubscribe anytime at /subscribe.`
   );
 }
 
