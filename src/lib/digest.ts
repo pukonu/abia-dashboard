@@ -1,6 +1,8 @@
 /**
  * Weekly digest: build the combined PDF, email body, and deliver to subscribers.
  */
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { appBaseUrl, EMAIL_NOT_CONFIGURED, isEmailConfigured, sendEmail } from "./email";
 import { WeeklyDigestReport } from "./report";
@@ -31,7 +33,28 @@ function deltaLabel(pair: { score: number | null; prevScore: number | null }): s
   return `${d > 0 ? "+" : "−"}${fmt(Math.abs(d), 1)} pts`;
 }
 
-export function buildDigestEmail(c: Computed, unsubscribeUrl: string): { subject: string; html: string; text: string } {
+const ABIA_RED = "#8f1a22";
+const EMAIL_LOGO_FILE = "abia-logo-email.png";
+const EMAIL_LOGO_CID = "abia-logo";
+
+/**
+ * The small Abia seal shown in the email header. Embedded in the message so it
+ * shows without the reader allowing remote images; null if it cannot be read.
+ */
+async function loadEmailLogo(): Promise<Buffer | null> {
+  try {
+    return await readFile(join(process.cwd(), "public", EMAIL_LOGO_FILE));
+  } catch {
+    return null;
+  }
+}
+
+export function buildDigestEmail(
+  c: Computed,
+  unsubscribeUrl: string,
+  /** `cid:…` for an embedded logo, or an absolute URL. Defaults to the hosted file. */
+  logoSrc: string = `${appBaseUrl()}/${EMAIL_LOGO_FILE}`
+): { subject: string; html: string; text: string } {
   const label = weekLabel();
   const stateScore = c.stateScore.score == null ? "—" : fmt(c.stateScore.score, 1);
   const stateRating = ratingFor(c.stateScore.score).label;
@@ -91,16 +114,25 @@ export function buildDigestEmail(c: Computed, unsubscribeUrl: string): { subject
       <td align="center">
         <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #e4e4e7;border-radius:8px;overflow:hidden;">
           <tr>
-            <td style="background:#14683c;padding:20px 28px;">
-              <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:rgba(255,255,255,0.75);font-family:Helvetica,Arial,sans-serif;">
-                Government of Abia State
-              </div>
-              <div style="margin-top:6px;font-size:22px;font-weight:700;color:#ffffff;">
-                Weekly State of Abia Digest
-              </div>
-              <div style="margin-top:4px;font-size:13px;color:rgba(255,255,255,0.85);font-family:Helvetica,Arial,sans-serif;">
-                Week of ${label}
-              </div>
+            <td style="background:${ABIA_RED};padding:20px 28px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td width="64" valign="middle" style="width:64px;padding-right:16px;">
+                    <img src="${logoSrc}" width="64" height="66" alt="Seal of the Government of Abia State" style="display:block;width:64px;height:66px;border:0;background:#ffffff;border-radius:50%;" />
+                  </td>
+                  <td valign="middle">
+                    <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:rgba(255,255,255,0.8);font-family:Helvetica,Arial,sans-serif;">
+                      Government of Abia State
+                    </div>
+                    <div style="margin-top:6px;font-size:22px;font-weight:700;color:#ffffff;">
+                      Weekly State of Abia Digest
+                    </div>
+                    <div style="margin-top:4px;font-size:13px;color:rgba(255,255,255,0.9);font-family:Helvetica,Arial,sans-serif;">
+                      Week of ${label}
+                    </div>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
           <tr>
@@ -253,19 +285,29 @@ export async function sendWeeklyDigest(options?: {
   const pdf = await renderWeeklyDigestPdf(c);
   const filename = `abia-weekly-digest-${new Date().toISOString().slice(0, 10)}.pdf`;
   const base = appBaseUrl();
+  const logo = await loadEmailLogo();
 
   const failed: Array<{ email: string; error: string }> = [];
   let sent = 0;
 
   for (const sub of subscribers) {
     const unsubscribeUrl = `${base}/api/digest/unsubscribe?token=${sub.unsubscribe_token}`;
-    const { subject, html, text } = buildDigestEmail(c, unsubscribeUrl);
+    const { subject, html, text } = buildDigestEmail(
+      c,
+      unsubscribeUrl,
+      logo ? `cid:${EMAIL_LOGO_CID}` : undefined
+    );
     const result = await sendEmail({
       to: sub.email,
       subject,
       html,
       text,
-      attachments: [{ filename, content: pdf, contentType: "application/pdf" }],
+      attachments: [
+        { filename, content: pdf, contentType: "application/pdf" },
+        ...(logo
+          ? [{ filename: EMAIL_LOGO_FILE, content: logo, contentType: "image/png", contentId: EMAIL_LOGO_CID }]
+          : []),
+      ],
       unsubscribeUrl,
     });
 
