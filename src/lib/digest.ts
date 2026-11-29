@@ -8,6 +8,7 @@ import { computeDashboard, delta, fmt, ratingFor, type Computed } from "./scorin
 import { isSectorDashboardThematic } from "./sector-dashboard";
 import { loadDashboardData } from "./datasource";
 import { isDatabaseConfigured, query } from "./db";
+import { resolveDigestRecipients, type DigestAudience } from "./mailing-lists";
 
 export type DigestSubscriber = {
   id: string;
@@ -180,34 +181,29 @@ export async function renderWeeklyDigestPdf(c: Computed): Promise<Buffer> {
   return Buffer.from(buffer);
 }
 
-export async function listActiveSubscribers(): Promise<DigestSubscriber[]> {
-  if (!isDatabaseConfigured()) return [];
-  try {
-    return await query<DigestSubscriber>(
-      `select id, email, name, unsubscribe_token
-         from digest_subscriptions
-        where unsubscribed_at is null
-        order by subscribed_at, id`
-    );
-  } catch (err) {
-    throw new Error(`Failed to load subscribers: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
 export type DigestSendResult = {
   total: number;
   sent: number;
   failed: Array<{ email: string; error: string }>;
   skippedReason?: string;
+  /** true when EMAIL_DRY_RUN is on: the messages were built but none was sent */
+  dryRun?: boolean;
 };
 
 /**
- * Generate one PDF for the current dashboard snapshot and email it to every
- * active subscriber. Safe to call from the Friday cron route or manually.
+ * Generate one PDF for the current dashboard snapshot and email it, one
+ * message per address. Safe to call from the Friday cron route or manually.
+ *
+ * Recipients (see mailing-lists.ts): active subscribers plus the members of
+ * every mailing list that receives the digest, minus anyone who has
+ * unsubscribed. A failure for one address is reported and does not stop the
+ * rest.
  */
 export async function sendWeeklyDigest(options?: {
-  /** Limit to specific emails (for testing). */
+  /** Limit to specific emails among the recipients (for testing). */
   onlyEmails?: string[];
+  /** Send to one mailing list's members only (a test send), instead of the weekly audience. */
+  listId?: string;
 }): Promise<DigestSendResult> {
   if (!isEmailConfigured()) {
     return { total: 0, sent: 0, failed: [], skippedReason: `Email is not configured. ${EMAIL_NOT_CONFIGURED}` };
@@ -217,14 +213,23 @@ export async function sendWeeklyDigest(options?: {
     return { total: 0, sent: 0, failed: [], skippedReason: "The database is not configured." };
   }
 
-  let subscribers = await listActiveSubscribers();
-  if (options?.onlyEmails?.length) {
-    const allow = new Set(options.onlyEmails.map((e) => e.toLowerCase()));
-    subscribers = subscribers.filter((s) => allow.has(s.email.toLowerCase()));
+  const audience: DigestAudience = options?.listId ? { listId: options.listId } : "weekly";
+  let subscribers: DigestSubscriber[];
+  try {
+    subscribers = await resolveDigestRecipients(audience, options?.onlyEmails);
+  } catch (err) {
+    throw new Error(`Failed to load the digest's recipients: ${err instanceof Error ? err.message : String(err)}`);
   }
 
   if (subscribers.length === 0) {
-    return { total: 0, sent: 0, failed: [], skippedReason: "No active subscribers." };
+    return {
+      total: 0,
+      sent: 0,
+      failed: [],
+      skippedReason: options?.listId
+        ? "Nobody on this list can be sent the digest (it is empty, or everyone on it has unsubscribed)."
+        : "No active subscribers.",
+    };
   }
 
   const data = await loadDashboardData();
@@ -244,6 +249,7 @@ export async function sendWeeklyDigest(options?: {
 
   const failed: Array<{ email: string; error: string }> = [];
   let sent = 0;
+  let dryRun = false;
 
   for (const sub of subscribers) {
     const unsubscribeUrl = `${base}/api/digest/unsubscribe?token=${sub.unsubscribe_token}`;
@@ -263,11 +269,15 @@ export async function sendWeeklyDigest(options?: {
     }
 
     sent += 1;
+    if (result.dryRun) {
+      dryRun = true;
+      continue;
+    }
     // Best effort: the email has gone; a failed timestamp must not report it as failed.
     await query("update digest_subscriptions set last_sent_at = now() where id = $1", [sub.id]).catch((err) =>
       console.error("Could not record the digest send time:", err instanceof Error ? err.message : err)
     );
   }
 
-  return { total: subscribers.length, sent, failed };
+  return { total: subscribers.length, sent, failed, ...(dryRun ? { dryRun } : {}) };
 }

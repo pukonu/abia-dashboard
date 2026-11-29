@@ -52,7 +52,7 @@ export default async function ManageLayout({
             href="/manage/subscriptions"
             className="rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50"
           >
-            Digests
+            Digests and mailing lists
           </Link>
           )}
           <form action={signOutManageUser}>

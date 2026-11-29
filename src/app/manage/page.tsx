@@ -229,10 +229,10 @@ export default async function ManagePage() {
           </span>
           <div className="min-w-0 flex-1">
             <div className="display text-base font-semibold text-zinc-900 group-hover:underline">
-              Digest subscribers
+              Digests and mailing lists
             </div>
             <p className="mt-1 text-sm text-zinc-500">
-              View weekly digest signups, preview the PDF, and send a test email to a subscriber.
+              Choose who gets the weekly digest: keep mailing lists, see who signed up, preview the PDF and send a test.
             </p>
           </div>
           <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-zinc-300" strokeWidth={1.5} />

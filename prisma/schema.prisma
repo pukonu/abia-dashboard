@@ -463,9 +463,45 @@ model DigestSubscription {
   unsubscribedAt    DateTime? @map("unsubscribed_at") @db.Timestamptz
   lastSentAt        DateTime? @map("last_sent_at") @db.Timestamptz
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  /// 'subscribe' (the public form) or 'mailing_list' (created when a mailing
+  /// list member was first sent the digest); migration 25_mailing_lists
+  source            String    @default("subscribe")
 
   @@index([unsubscribedAt], map: "idx_digest_subscriptions_active")
   @@map("digest_subscriptions")
+}
+
+/// A named set of addresses kept by a Super Admin (migration 25_mailing_lists).
+/// Lists with `receivesDigest` get the weekly digest. Name is unique
+/// case-insensitively (index on lower(name), created in the migration).
+model MailingList {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name           String
+  description    String?
+  receivesDigest Boolean  @default(true) @map("receives_digest")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  members MailingListMember[]
+
+  @@map("mailing_lists")
+}
+
+/// One address on a mailing list, stored lower-cased. An address that has
+/// unsubscribed (digest_subscriptions.unsubscribed_at) is never sent the digest.
+model MailingListMember {
+  id      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  listId  String   @map("list_id") @db.Uuid
+  email   String
+  name    String?
+  addedAt DateTime @default(now()) @map("added_at") @db.Timestamptz
+  addedBy String?  @map("added_by")
+
+  list MailingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+  @@unique([listId, email], map: "mailing_list_members_list_email_key")
+  @@index([email], map: "idx_mailing_list_members_email")
+  @@map("mailing_list_members")
 }
 
 /// Singleton remote-config row announcing PWA releases / force updates.

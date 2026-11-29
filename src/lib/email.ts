@@ -12,6 +12,10 @@
  *
  * Region: SES_REGION, then AWS_SES_REGION, then AWS_REGION / AWS_DEFAULT_REGION,
  * then eu-west-1.
+ *
+ * EMAIL_DRY_RUN=true builds every message but sends none (for trying the
+ * digest out on a developer machine): each message is logged as one line with
+ * its recipient and subject, and Manage → Digests says the mode is on.
  */
 import { SESv2Client, SendEmailCommand, type SendEmailCommandInput } from "@aws-sdk/client-sesv2";
 
@@ -51,8 +55,13 @@ export function sesRegion(): string {
   );
 }
 
+/** True when EMAIL_DRY_RUN is on: messages are built and logged, never sent. */
+export function isEmailDryRun(): boolean {
+  return env("EMAIL_DRY_RUN")?.toLowerCase() === "true";
+}
+
 export function isEmailConfigured(): boolean {
-  return sesCredentials() !== null;
+  return isEmailDryRun() || sesCredentials() !== null;
 }
 
 export function digestFromEmail(): string {
@@ -139,7 +148,17 @@ function sesClient(creds: SesCredentials): SESv2Client {
   return cached.client;
 }
 
-export async function sendEmail(opts: EmailMessage): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function sendEmail(
+  opts: EmailMessage
+): Promise<{ ok: true; dryRun?: boolean } | { ok: false; error: string }> {
+  if (isEmailDryRun()) {
+    const input = buildSendEmailInput(opts);
+    console.log(
+      `[email dry run] to=${input.Destination?.ToAddresses?.join(",")} subject=${JSON.stringify(opts.subject)} ` +
+        `attachments=${opts.attachments?.length ?? 0} unsubscribe=${opts.unsubscribeUrl ? "yes" : "no"}`
+    );
+    return { ok: true, dryRun: true };
+  }
   const creds = sesCredentials();
   if (!creds) {
     return { ok: false, error: EMAIL_NOT_CONFIGURED };

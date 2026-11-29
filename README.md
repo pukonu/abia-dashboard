@@ -237,12 +237,33 @@ Without a bucket the same files go to `EVIDENCE_DIR` on local disk
 
 ## Email (Amazon SES)
 
-The app sends one kind of email: the weekly digest (a PDF attachment) to people
-who signed up at `/subscribe`, on Fridays through `/api/cron/weekly-digest`,
-plus the "send test digest" button under Manage → Digests. It is sent with
-Amazon SES, API v2 `SendEmail`, through the AWS SDK for JavaScript v3
-(`src/lib/email.ts`). One message goes to each subscriber, and a failure for
-one address is reported without stopping the rest.
+The app sends one kind of email: the weekly digest (a PDF attachment), on
+Fridays through `/api/cron/weekly-digest`, plus the test sends under Manage →
+Digests and mailing lists. It is sent with Amazon SES, API v2 `SendEmail`,
+through the AWS SDK for JavaScript v3 (`src/lib/email.ts`). One message goes to
+each address, and a failure for one address is reported without stopping the
+rest.
+
+**Who receives it** (`src/lib/mailing-lists.ts`):
+
+- everyone who signed up at `/subscribe` and has not unsubscribed, plus
+- the members of every **mailing list** whose "Receives the weekly digest"
+  switch is on,
+- each address once, however many lists it is on,
+- never an address that has unsubscribed. Unsubscribing always wins, even
+  over a mailing list.
+
+Mailing lists are kept by Super Admins under Manage → Digests and mailing
+lists: create a list, paste its addresses (up to 500 at a time, separated by
+commas, semicolons, spaces or new lines; `Name <email>` is accepted; a list
+holds up to 2,000), switch the digest on or off for it, and send a test to
+that list alone. The page states how many addresses the next digest will
+reach and marks list members who have unsubscribed. The first time a list
+member is sent the digest they get a `digest_subscriptions` record (source
+`mailing_list`), which is what gives them a personal unsubscribe link.
+
+Set `EMAIL_DRY_RUN=true` to try all of this without sending anything: each
+message is built and logged on the server instead, and the page says so.
 
 Each digest carries `List-Unsubscribe` and `List-Unsubscribe-Post` headers
 pointing at the subscriber's own `/api/digest/unsubscribe?token=…` link, so
@@ -266,7 +287,7 @@ in production.
   `AWS_DEFAULT_REGION` that is set, otherwise `eu-west-1`. On Amplify, set
   `SES_REGION` explicitly: the runtime's own `AWS_REGION` is the Amplify app's
   region, which may not be where the sender is verified.
-- With neither key pair set, nothing is sent: Manage → Digests shows a notice
+- With neither key pair set, nothing is sent: Manage → Digests and mailing lists shows a notice
   and the cron route reports that email is not configured.
 - On Amplify the server runtime always carries its own temporary `AWS_*`
   credentials, so with no `SES_*` keys the app does not show the notice there;
@@ -308,7 +329,7 @@ The app cannot do any of this. In the SES console, in the chosen region:
    Create an access key for that user and put it in the environment as above.
    Do not use a root or administrator key.
 
-Then check it with Manage → Digests → send test digest. A message with
+Then check it with Manage → Digests and mailing lists → Send test. A message with
 attachments may be at most 40 MB through the SES v2 API.
 
 ## Setting up the database
@@ -626,7 +647,8 @@ The database includes the following main tables:
 - `result_evidence`
 - `app_users`, `app_sessions` (accounts and sessions)
 - `manage_user_roles`, `manage_user_mdas`, `manage_user_lgas` (who may do what)
-- `api_keys`, `digest_subscriptions`, `pwa_release_config`
+- `api_keys`, `digest_subscriptions`, `mailing_lists`, `mailing_list_members`,
+  `pwa_release_config`
 
 Prisma is used as the migration and schema tool only. Runtime reads and writes
 are plain SQL through `pg` (`src/lib/db.ts`). Row level security is off: the
