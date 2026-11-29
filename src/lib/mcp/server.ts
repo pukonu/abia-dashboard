@@ -1,3 +1,5 @@
+import { isDataProvisional } from "@/lib/datasource";
+import { PROVISIONAL_NOTICE_BODY, PROVISIONAL_NOTICE_TITLE } from "@/lib/types";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { DataUnavailableError } from "../datasource";
@@ -41,7 +43,12 @@ const readOnly = (title: string) =>
 
 const ref = (what: string) => z.string().trim().min(1).max(LIMITS.queryLength).describe(what);
 
-function ok(body: Record<string, unknown>): CallToolResult {
+function ok(result: Record<string, unknown>): CallToolResult {
+  // While figures await confirmation, every answer says so, so an assistant
+  // does not present them as final.
+  const body = isDataProvisional()
+    ? { ...result, data_status: "provisional", data_note: `${PROVISIONAL_NOTICE_TITLE} ${PROVISIONAL_NOTICE_BODY}` }
+    : result;
   return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
 }
 

@@ -4,7 +4,7 @@ import "./globals.css";
 import AppShell from "@/components/AppShell";
 import ThemeInitScript from "@/components/ThemeInitScript";
 import ThemeProvider from "@/components/ThemeProvider";
-import { loadDashboardData } from "@/lib/datasource";
+import { isDataProvisional, loadDashboardData } from "@/lib/datasource";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -59,7 +59,7 @@ export default async function RootLayout({
       <body className="min-h-full">
         <ThemeInitScript />
         <ThemeProvider>
-          <AppShell dataAvailable={data.available}>
+          <AppShell dataAvailable={data.available} provisional={isDataProvisional()}>
             {children}
           </AppShell>
         </ThemeProvider>

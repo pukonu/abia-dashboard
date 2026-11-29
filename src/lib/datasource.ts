@@ -226,3 +226,13 @@ async function readDashboardData(): Promise<DashboardData> {
  * of the database instead of fetching every table twice.
  */
 export const loadDashboardData = cache(readDashboardData);
+
+/**
+ * Whether the published figures are still provisional. They are until the
+ * responsible agencies have confirmed them: set DATA_STATUS=confirmed in the
+ * server's environment to remove the notice (no rebuild needed). Anything else,
+ * including unset, means provisional.
+ */
+export function isDataProvisional(): boolean {
+  return (process.env.DATA_STATUS ?? "provisional").trim().toLowerCase() !== "confirmed";
+}

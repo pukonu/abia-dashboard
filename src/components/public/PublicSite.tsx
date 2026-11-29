@@ -1,6 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { isDataProvisional } from "@/lib/datasource";
+import { PROVISIONAL_NOTICE_BODY, PROVISIONAL_NOTICE_TITLE } from "@/lib/types";
 
 /**
  * Frame of the public website: the home page, Developers, Support, Terms and Privacy.
@@ -231,6 +233,17 @@ export default function PublicSite({
           <div className={`${container} py-3 text-sm`}>
             <span className="font-semibold">The dashboard&rsquo;s data is temporarily unavailable.</span> Please try
             again shortly. No figures are shown until the official data can be read.
+          </div>
+        </div>
+      )}
+
+      {!unavailable && isDataProvisional() && (
+        <div
+          role="note"
+          className="border-b border-amber-300 bg-amber-100 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+        >
+          <div className={`${container} py-3 text-sm`}>
+            <span className="font-semibold">{PROVISIONAL_NOTICE_TITLE}</span> {PROVISIONAL_NOTICE_BODY}
           </div>
         </div>
       )}

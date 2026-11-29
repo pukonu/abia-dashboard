@@ -1,4 +1,5 @@
-import { DataUnavailableError, loadDashboardData } from "./datasource";
+import { PROVISIONAL_NOTICE_BODY, PROVISIONAL_NOTICE_TITLE } from "./types";
+import { DataUnavailableError, isDataProvisional, loadDashboardData } from "./datasource";
 import { indicatorFrequency } from "./indicator-frequency";
 import { computeDashboard, ratingFor, type Computed, type IndicatorComputed, type SeriesPoint } from "./scoring";
 import type { DashboardData, TimePeriod } from "./types";
@@ -32,6 +33,9 @@ export function publicMeta(snapshot: PublicSnapshot) {
   return {
     generated_at: new Date().toISOString(),
     latest_period_end: latestDataDate(snapshot.c),
+    /** "provisional" until the responsible agencies have confirmed the figures */
+    data_status: isDataProvisional() ? "provisional" : "confirmed",
+    ...(isDataProvisional() ? { data_note: `${PROVISIONAL_NOTICE_TITLE} ${PROVISIONAL_NOTICE_BODY}` } : {}),
   };
 }
 
