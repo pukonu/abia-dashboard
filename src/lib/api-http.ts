@@ -51,9 +51,29 @@ export function apiLoadError(err: unknown, message: string) {
 /** Public origin of the dashboard, for links in responses. No trailing slash. */
 export function publicOrigin(request: Request): string {
   const configured = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
-  if (configured && !/localhost|127\.0\.0\.1/.test(configured)) return configured;
+  if (configured && !LOCAL_HOST.test(configured)) return configured;
+
+  // Behind the hosting proxy `request.url` is the server's own address
+  // (https://localhost:3000), so ask the proxy which host the caller used.
+  const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "")
+    .split(",")[0]
+    .trim();
+  // The header is set by the caller on some paths and these responses are
+  // cached, so only the dashboard's own hosts are believed.
+  if (TRUSTED_HOST.test(host)) {
+    const proto = request.headers.get("x-forwarded-proto")?.split(",")[0].trim() === "http" ? "http" : "https";
+    return `${proto}://${host}`;
+  }
+
+  // A production server that still only knows itself as localhost: never
+  // hand out localhost links. Development keeps its own address.
+  if (process.env.NODE_ENV === "production") return PRODUCTION_ORIGIN;
   return new URL(request.url).origin;
 }
+
+const LOCAL_HOST = /localhost|127\.0\.0\.1|\[::1\]/;
+const TRUSTED_HOST = /^([a-z0-9-]+\.)*(abiaworkspace\.com|amplifyapp\.com)$/i;
+const PRODUCTION_ORIGIN = "https://dashboard.abiaworkspace.com";
 
 function csvCell(value: unknown): string {
   if (value == null) return "";
