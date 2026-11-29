@@ -19,7 +19,7 @@ import { TopBarHeading, TopBarProvider } from "@/components/TopBar";
 import type { DataMode } from "@/lib/types";
 
 const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
-  { href: "/", label: "Overview", icon: LayoutDashboard },
+  { href: "/overview", label: "Overview", icon: LayoutDashboard },
   { href: "/sectors", label: "Sectors", icon: LayoutGrid },
   { href: "/lgas", label: "LGAs", icon: Map },
   { href: "/mdas", label: "MDAs", icon: Landmark },
@@ -27,8 +27,10 @@ const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/manage", label: "Manage", icon: Settings },
 ];
 
+/** Pages of the public website, framed by components/public/PublicSite. */
+const PUBLIC_SITE_PATHS = new Set(["/", "/developer", "/support"]);
+
 function isActive(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -116,8 +118,9 @@ export default function AppShell({
 }) {
   const pathname = usePathname();
 
-  // Sign-in is a standalone screen: no sidebar, top bar or assistant.
-  if (pathname === "/login") {
+  // Sign-in and the public website (home, Developers, Support) bring their own
+  // frame: no sidebar, top bar or assistant.
+  if (pathname === "/login" || PUBLIC_SITE_PATHS.has(pathname)) {
     return <TopBarProvider>{children}</TopBarProvider>;
   }
 

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { getDataMode, isSupabaseConfigured } from "./data-mode";
 import { getDemoData } from "./demo-data";
@@ -137,7 +138,7 @@ async function loadFacilityDefinitions(
  * Pass `{ forceLive: true }` for cron/digest jobs that must ignore the
  * browser data-mode cookie and always read Supabase.
  */
-export async function loadDashboardData(opts?: { forceLive?: boolean }): Promise<DashboardData> {
+async function readDashboardData(opts?: { forceLive?: boolean }): Promise<DashboardData> {
   const mode = opts?.forceLive ? "live" : await getDataMode();
   if (mode === "demo" || !isSupabaseConfigured()) return demoSnapshot();
 
@@ -234,3 +235,11 @@ export async function loadDashboardData(opts?: { forceLive?: boolean }): Promise
     return demoSnapshot();
   }
 }
+
+/**
+ * One load per request. The root layout and the page both call
+ * `loadDashboardData()`; React's request cache makes them share a single read
+ * of the database instead of fetching every table twice. Calls that pass an
+ * options object (`{ forceLive: true }`) are not shared.
+ */
+export const loadDashboardData = cache(readDashboardData);
