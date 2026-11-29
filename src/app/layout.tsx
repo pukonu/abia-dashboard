@@ -31,6 +31,13 @@ export const metadata: Metadata = {
     "Executive performance dashboard for Abia State — sectors, MDAs, entities, LGAs and indicators tracked against national benchmarks and global targets.",
 };
 
+/**
+ * Every page reads the database when it is requested. Without this, pages
+ * with no per-request input would be prerendered at build time and keep
+ * showing whatever the database held (or its absence) on the day of the build.
+ */
+export const dynamic = "force-dynamic";
+
 export const viewport: Viewport = {
   themeColor: "#18181b",
   width: "device-width",
@@ -52,7 +59,7 @@ export default async function RootLayout({
       <body className="min-h-full">
         <ThemeInitScript />
         <ThemeProvider>
-          <AppShell mode={data.mode} supabaseConfigured={data.supabaseConfigured}>
+          <AppShell dataAvailable={data.available}>
             {children}
           </AppShell>
         </ThemeProvider>

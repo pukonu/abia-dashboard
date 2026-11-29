@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { DATA_UNAVAILABLE_MESSAGE } from "./types";
 
 /**
  * Shared response helpers for the public API under /api/v1.
@@ -32,6 +33,19 @@ export function apiJson(body: unknown, init?: { status?: number; cache?: boolean
 
 export function apiError(status: number, code: string, message: string) {
   return apiJson({ error: { code, message } }, { status });
+}
+
+/**
+ * The answer when a read endpoint could not load its data: 503 when the
+ * database is unreachable (try again later), otherwise a 500 with `message`.
+ */
+export function apiLoadError(err: unknown, message: string) {
+  if (err instanceof Error && err.name === "DataUnavailableError") {
+    const res = apiError(503, "data_unavailable", DATA_UNAVAILABLE_MESSAGE);
+    res.headers.set("Retry-After", "120");
+    return res;
+  }
+  return apiError(500, "server_error", message);
 }
 
 /** Public origin of the dashboard, for links in responses. No trailing slash. */

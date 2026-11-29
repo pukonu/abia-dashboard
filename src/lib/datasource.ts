@@ -1,9 +1,8 @@
 import { cache } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { getDataMode, isSupabaseConfigured } from "./data-mode";
-import { getDemoData } from "./demo-data";
 import { normalizeCollectionFields } from "./indicator-collection";
 import { normalizeIndicatorValueType, resolveIndicatorScoreOptions } from "./indicator-input";
+import { DATA_UNAVAILABLE_MESSAGE } from "./types";
 import type {
   CustomDashboard,
   DashboardData,
@@ -37,8 +36,38 @@ async function fetchAll<T>(
   return { data: rows, error: null };
 }
 
-function demoSnapshot(): DashboardData {
-  return { ...getDemoData(), supabaseConfigured: isSupabaseConfigured() };
+/**
+ * What the loader returns when the database cannot be read: no rows at all
+ * and `available: false`. Pages render their empty states under a "data is
+ * temporarily unavailable" notice; nothing is ever invented in its place.
+ */
+function unavailableSnapshot(): DashboardData {
+  return {
+    sectors: [],
+    lgas: [],
+    mdas: [],
+    entities: [],
+    thematicAreas: [],
+    domains: [],
+    indicators: [],
+    timePeriods: [],
+    results: [],
+    evidence: [],
+    dashboards: [],
+    dashboardWidgets: [],
+    sectorFacts: [],
+    facilityTypes: [],
+    facilityProperties: [],
+    available: false,
+  };
+}
+
+/** Thrown by callers that cannot do anything useful without the database. */
+export class DataUnavailableError extends Error {
+  constructor() {
+    super(DATA_UNAVAILABLE_MESSAGE);
+    this.name = "DataUnavailableError";
+  }
 }
 
 function isMissingTableError(message: string): boolean {
@@ -128,22 +157,22 @@ async function loadFacilityDefinitions(
 }
 
 /**
- * Loads the full dashboard snapshot for the active data mode.
+ * Loads the full dashboard snapshot from the database (schema in
+ * prisma/schema.prisma, managed with Prisma migrations). The database is the
+ * only source: the dashboard shows exactly what has been entered, including
+ * empty states when nothing has been entered yet.
  *
- * Demo mode serves the built-in generated dataset. Live mode reads the
- * Supabase database (schema in prisma/schema.prisma, managed with Prisma
- * migrations) and shows exactly what has been entered — including empty
- * states when no data exists yet.
- *
- * Pass `{ forceLive: true }` for cron/digest jobs that must ignore the
- * browser data-mode cookie and always read Supabase.
+ * It never throws. When the database cannot be read (not configured, down,
+ * restricted, or missing its core tables) the result has `available: false`
+ * and every list is empty, so callers can say so instead of showing figures.
  */
-async function readDashboardData(opts?: { forceLive?: boolean }): Promise<DashboardData> {
-  const mode = opts?.forceLive ? "live" : await getDataMode();
-  if (mode === "demo" || !isSupabaseConfigured()) return demoSnapshot();
-
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+async function readDashboardData(): Promise<DashboardData> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) {
+    console.error("Dashboard data unavailable: the database credentials are not configured.");
+    return unavailableSnapshot();
+  }
   const bucket = process.env.NEXT_PUBLIC_EVIDENCE_BUCKET || "evidence";
 
   try {
@@ -224,22 +253,17 @@ async function readDashboardData(opts?: { forceLive?: boolean }): Promise<Dashbo
       dashboardWidgets: customDashboards.dashboardWidgets,
       sectorFacts,
       ...facilityDefinitions,
-      mode: "live",
-      supabaseConfigured: true,
+      available: true,
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    if (!isMissingTableError(message)) {
-      console.error("Live data load failed, serving demo data:", err);
-    }
-    return demoSnapshot();
+    console.error("Dashboard data unavailable: the database could not be read:", err);
+    return unavailableSnapshot();
   }
 }
 
 /**
  * One load per request. The root layout and the page both call
  * `loadDashboardData()`; React's request cache makes them share a single read
- * of the database instead of fetching every table twice. Calls that pass an
- * options object (`{ forceLive: true }`) are not shared.
+ * of the database instead of fetching every table twice.
  */
 export const loadDashboardData = cache(readDashboardData);

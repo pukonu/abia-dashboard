@@ -3,16 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getDataMode } from "@/lib/data-mode";
 import { getAdminClient } from "@/lib/supabase-admin";
 import { requireSuperAdmin } from "@/lib/manage-access";
 
 async function requireAdmin(backTo: string): Promise<SupabaseClient> {
   await requireSuperAdmin(backTo);
-  const mode = await getDataMode();
-  if (mode !== "live") {
-    redirect(`${backTo}?err=${encodeURIComponent("You are viewing demo data. Switch to Live mode to save sector facts.")}`);
-  }
   const admin = getAdminClient();
   if (!admin) {
     redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — writes are disabled.")}`);

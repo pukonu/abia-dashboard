@@ -1,7 +1,7 @@
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { DemoModeNotice, Flash } from "@/components/forms";
+import { Flash } from "@/components/forms";
 import DashboardBuilder from "@/components/manage/DashboardBuilder";
 import GhostTitleField from "@/components/manage/GhostTitleField";
 import { Crumbs } from "@/components/ui";
@@ -27,7 +27,7 @@ export default async function DashboardBuilderPage({
   const dashboard = data.dashboards.find((d) => d.id === id);
   if (!dashboard) notFound();
 
-  const disabled = data.mode !== "live";
+  const disabled = !data.available;
   const c = computeDashboard(data);
   const widgets = widgetsOf(data, dashboard.id);
   const { options, data: indicatorData } = dashboardIndicatorData(c, dashboard);
@@ -111,7 +111,6 @@ export default async function DashboardBuilderPage({
       </div>
 
       <Flash msg={msg} err={err} />
-      <DemoModeNotice show={disabled} />
       {!dashboard.published && (
         <div className="mb-4 rounded-md border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
           This dashboard is a <strong>draft</strong> — it is hidden from{" "}

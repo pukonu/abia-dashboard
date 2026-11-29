@@ -1,4 +1,4 @@
-import { apiCsv, apiError, apiJson, apiOptions, publicOrigin } from "@/lib/api-http";
+import { apiCsv, apiError, apiJson, apiLoadError, apiOptions, publicOrigin } from "@/lib/api-http";
 import { loadPublicSnapshot, publicIndicators, publicMeta } from "@/lib/public-data";
 
 /**
@@ -69,7 +69,6 @@ export async function GET(request: Request) {
           "rating",
           "value_source",
           "responsible_mda",
-          "sample_data",
           "url",
         ],
         indicators.map((i) => [
@@ -93,14 +92,13 @@ export async function GET(request: Request) {
           i.rating,
           i.latest?.source,
           i.responsible_mda?.name,
-          snapshot.live ? "false" : "true",
           i.url,
         ])
       );
     }
 
     return apiJson({ ...publicMeta(snapshot), count: indicators.length, indicators }, { cache: true });
-  } catch {
-    return apiError(500, "server_error", "The indicators could not be loaded.");
+  } catch (err) {
+    return apiLoadError(err, "The indicators could not be loaded.");
   }
 }

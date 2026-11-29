@@ -57,7 +57,6 @@ function headlineFigures(indicators: IndicatorComputed[], perSector: number, lim
 export default async function HomePage() {
   const data = await loadDashboardData();
   const c = computeDashboard(data);
-  const live = data.mode === "live";
 
   const reported = c.indicators.filter((ic) => ic.latest);
   const asOf = latestDataDate(c);
@@ -78,7 +77,7 @@ export default async function HomePage() {
     .map((ic) => `${ic.indicator.name}  ${fmtValue(ic.latest!.abia, ic.indicator.unit)}`);
 
   return (
-    <PublicSite active="home" sample={!live}>
+    <PublicSite active="home" unavailable={!data.available}>
       {/* Opening: the promise, on the ledger */}
       <div className={`${INK_BAND} relative overflow-hidden`}>
         {ledger.length > 0 && (
@@ -116,28 +115,31 @@ export default async function HomePage() {
               Download the data
             </Ticket>
           </div>
-          <dl className="mt-14 flex flex-wrap gap-x-10 gap-y-4 border-t border-white/15 pt-6 font-mono text-[12px] uppercase tracking-[0.08em] text-zinc-300">
-            <div>
-              <dt className="text-zinc-400">Latest data</dt>
-              <dd className="mt-1 text-sm text-white">{monthYear(asOf)}</dd>
-            </div>
-            <div>
-              <dt className="text-zinc-400">Indicators published</dt>
-              <dd className="mt-1 text-sm text-white">{c.indicators.length}</dd>
-            </div>
-            <div>
-              <dt className="text-zinc-400">Reported so far</dt>
-              <dd className="mt-1 text-sm text-white">
-                {reported.length} of {c.indicators.length}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-zinc-400">Coverage</dt>
-              <dd className="mt-1 text-sm text-white">
-                {data.sectors.length} sectors · {data.lgas.length} LGAs
-              </dd>
-            </div>
-          </dl>
+          {/* Counts are only shown when they were actually read from the database. */}
+          {data.available && (
+            <dl className="mt-14 flex flex-wrap gap-x-10 gap-y-4 border-t border-white/15 pt-6 font-mono text-[12px] uppercase tracking-[0.08em] text-zinc-300">
+              <div>
+                <dt className="text-zinc-400">Latest data</dt>
+                <dd className="mt-1 text-sm text-white">{monthYear(asOf)}</dd>
+              </div>
+              <div>
+                <dt className="text-zinc-400">Indicators published</dt>
+                <dd className="mt-1 text-sm text-white">{c.indicators.length}</dd>
+              </div>
+              <div>
+                <dt className="text-zinc-400">Reported so far</dt>
+                <dd className="mt-1 text-sm text-white">
+                  {reported.length} of {c.indicators.length}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-zinc-400">Coverage</dt>
+                <dd className="mt-1 text-sm text-white">
+                  {data.sectors.length} sectors · {data.lgas.length} LGAs
+                </dd>
+              </div>
+            </dl>
+          )}
         </div>
       </div>
 

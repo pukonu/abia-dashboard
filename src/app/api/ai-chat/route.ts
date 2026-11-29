@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildAssistantContext } from "@/lib/ai-assistant";
 import { loadDashboardData } from "@/lib/datasource";
+import { DATA_UNAVAILABLE_MESSAGE } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -70,8 +71,8 @@ export async function OPTIONS(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const data = await loadDashboardData();
-  if (data.mode !== "live") {
-    return json(req, { error: "The AI assistant is only available in Live mode." }, 403);
+  if (!data.available) {
+    return json(req, { error: DATA_UNAVAILABLE_MESSAGE }, 503);
   }
 
   const apiKey = process.env.GEMINI_API_KEY;

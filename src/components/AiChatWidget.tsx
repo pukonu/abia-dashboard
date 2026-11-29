@@ -4,7 +4,7 @@ import { Bot, Loader2, MessageCircle, Send, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { DataMode } from "@/lib/types";
+import { DATA_UNAVAILABLE_MESSAGE } from "@/lib/types";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -91,23 +91,23 @@ const SUGGESTIONS = [
   "Which LGAs are leading and which need support?",
 ];
 
-export default function AiChatWidget({ mode }: { mode: DataMode }) {
+export default function AiChatWidget({ dataAvailable }: { dataAvailable: boolean }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: "assistant",
       content:
-        "Ask me about the live dashboard data. I can brief you on sectors, LGAs, indicators, facilities and data gaps.",
+        "Ask me about the dashboard data. I can brief you on sectors, LGAs, indicators, facilities and data gaps.",
     },
   ]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const liveOnly = mode !== "live";
+  const unavailable = !dataAvailable;
 
   async function send(question?: string) {
     const text = (question ?? input).trim();
-    if (!text || busy || liveOnly) return;
+    if (!text || busy || unavailable) return;
 
     const nextMessages: ChatMessage[] = [...messages, { role: "user", content: text }];
     setMessages(nextMessages);
@@ -155,7 +155,7 @@ export default function AiChatWidget({ mode }: { mode: DataMode }) {
                   <Sparkles className="h-3.5 w-3.5 text-amber-300" strokeWidth={1.5} />
                 </div>
                 <p className="mt-0.5 text-xs leading-relaxed text-zinc-400">
-                  Live-mode answers: Sector Dashboard first, then statewide, then entities.
+                  Answers from the dashboard: Sector Dashboard first, then statewide, then entities.
                 </p>
               </div>
             </div>
@@ -169,11 +169,10 @@ export default function AiChatWidget({ mode }: { mode: DataMode }) {
             </button>
           </div>
 
-          {liveOnly ? (
+          {unavailable ? (
             <div className="p-5">
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                The AI assistant only works in Live mode so it can answer from real dashboard data. Switch the data
-                source to Live to use it.
+                {DATA_UNAVAILABLE_MESSAGE} The assistant answers only from the dashboard&rsquo;s own data.
               </div>
             </div>
           ) : (

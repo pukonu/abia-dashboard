@@ -1,4 +1,4 @@
-import { DemoModeNotice, Flash } from "@/components/forms";
+import { Flash } from "@/components/forms";
 import RecordFormModal from "@/components/manage/RecordFormModal";
 import { CardList, Crumbs, EmptyState, PageHeader, RowLink } from "@/components/ui";
 import { widgetsOf } from "@/lib/dashboards";
@@ -17,7 +17,7 @@ export default async function ManageDashboardsPage({
   const { msg, err } = await searchParams;
   await requireSuperAdmin("/manage/dashboards");
   const data = await loadDashboardData();
-  const disabled = data.mode !== "live";
+  const disabled = !data.available;
 
   const sectorFields: FieldSpec[] = [
     { name: "sector_id", label: "Sector", type: "select", required: true, options: data.sectors.map((s) => ({ value: s.id, label: s.name })) },
@@ -66,7 +66,6 @@ export default async function ManageDashboardsPage({
         }
       />
       <Flash msg={msg} err={err} />
-      <DemoModeNotice show={disabled} />
 
       {data.dashboards.length === 0 ? (
         <EmptyState>

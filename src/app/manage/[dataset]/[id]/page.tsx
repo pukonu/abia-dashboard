@@ -1,6 +1,6 @@
 import { ArrowRight, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
-import { DemoModeNotice, Flash, FormField } from "@/components/forms";
+import { Flash, FormField } from "@/components/forms";
 import { DatasetIcon } from "@/components/manage/dataset-icons";
 import GhostTitleField from "@/components/manage/GhostTitleField";
 import RecordFormModal from "@/components/manage/RecordFormModal";
@@ -35,7 +35,7 @@ export default async function RecordDetailPage({
   if (!spec) notFound();
 
   const data = await loadDashboardData();
-  const live = data.mode === "live";
+  const live = data.available;
   const record = findRecord(data, spec, id);
   if (!record) notFound();
 
@@ -95,7 +95,6 @@ export default async function RecordDetailPage({
       </div>
 
       <Flash msg={msg} err={err} />
-      <DemoModeNotice show={!live} />
 
       <Tabs
         active={tab}

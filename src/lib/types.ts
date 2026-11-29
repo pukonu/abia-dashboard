@@ -240,7 +240,9 @@ export interface SectorFact {
   sort_order: number;
 }
 
-export type DataMode = "demo" | "live";
+/** Shown, and returned by the API, whenever the database cannot be read. */
+export const DATA_UNAVAILABLE_MESSAGE =
+  "The dashboard's data is temporarily unavailable. Please try again shortly.";
 
 /** Full snapshot of dashboard data, loaded once per request. */
 export interface DashboardData {
@@ -259,8 +261,9 @@ export interface DashboardData {
   sectorFacts: SectorFact[];
   facilityTypes: FacilityType[];
   facilityProperties: FacilityProperty[];
-  /** which dataset is being served */
-  mode: DataMode;
-  /** whether Supabase credentials are configured (live mode possible) */
-  supabaseConfigured: boolean;
+  /**
+   * false when the database could not be read: every list above is then empty
+   * and pages must say the data is unavailable rather than show figures.
+   */
+  available: boolean;
 }

@@ -139,14 +139,3 @@ export function Flash({ msg, err }: { msg?: string; err?: string }) {
     </div>
   );
 }
-
-export function DemoModeNotice({ show }: { show: boolean }) {
-  if (!show) return null;
-  return (
-    <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-      You are viewing <strong>demo data</strong>. Configuration and data entry write to Supabase —
-      switch to <strong>Live</strong> mode (sidebar) with Supabase configured in <code>.env</code> to save.
-      Forms below are disabled meanwhile.
-    </div>
-  );
-}

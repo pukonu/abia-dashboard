@@ -1,4 +1,4 @@
-import { apiError, apiJson, apiOptions, publicOrigin } from "@/lib/api-http";
+import { apiJson, apiLoadError, apiOptions, publicOrigin } from "@/lib/api-http";
 import { loadPublicSnapshot, publicMeta } from "@/lib/public-data";
 
 /**
@@ -36,7 +36,7 @@ export async function GET(request: Request) {
         url: `${origin}/entities/${e.id}`,
       }));
     return apiJson({ ...publicMeta(snapshot), count: facilities.length, facilities }, { cache: true });
-  } catch {
-    return apiError(500, "server_error", "The facilities could not be loaded.");
+  } catch (err) {
+    return apiLoadError(err, "The facilities could not be loaded.");
   }
 }

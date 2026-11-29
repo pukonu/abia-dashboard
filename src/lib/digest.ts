@@ -239,8 +239,8 @@ export async function sendWeeklyDigest(options?: {
     };
   }
 
-  const data = await loadDashboardData({ forceLive: true });
-  if (data.mode !== "live") {
+  const data = await loadDashboardData();
+  if (!data.available) {
     return {
       total: subscribers.length,
       sent: 0,

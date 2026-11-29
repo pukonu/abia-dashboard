@@ -11,12 +11,12 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
 import AiChatWidget from "@/components/AiChatWidget";
 import ThemeMenu from "@/components/ThemeMenu";
 import { TopBarHeading, TopBarProvider } from "@/components/TopBar";
-import type { DataMode } from "@/lib/types";
+import { DATA_UNAVAILABLE_MESSAGE } from "@/lib/types";
 
 const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/overview", label: "Overview", icon: LayoutDashboard },
@@ -34,86 +34,12 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function ModeSwitch({
-  mode,
-  supabaseConfigured,
-  compact = false,
-}: {
-  mode: DataMode;
-  supabaseConfigured: boolean;
-  compact?: boolean;
-}) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  async function switchTo(next: DataMode) {
-    if (next === mode || busy) return;
-    setBusy(true);
-    setMessage(null);
-    const res = await fetch("/api/data-mode", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: next }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => null);
-      setMessage(body?.error ?? "Could not switch mode.");
-    } else {
-      router.refresh();
-    }
-    setBusy(false);
-  }
-
-  return (
-    <div>
-      <div
-        className={`inline-flex rounded-full border p-0.5 ${
-          compact ? "border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900" : "border-zinc-700 bg-zinc-900"
-        }`}
-      >
-        {(["demo", "live"] as const).map((m) => (
-          <button
-            key={m}
-            onClick={() => switchTo(m)}
-            disabled={busy}
-            className={`rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wide transition-colors ${
-              mode === m
-                ? m === "live"
-                  ? "bg-abia text-white"
-                  : compact
-                    ? "bg-zinc-800 text-white"
-                    : "bg-zinc-700 text-white"
-                : compact
-                  ? "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
-                  : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            {m}
-          </button>
-        ))}
-      </div>
-      {message && (
-        <p className={`mt-2 max-w-52 text-[11px] leading-snug ${compact ? "text-amber-700" : "text-amber-400"}`}>
-          {message}
-        </p>
-      )}
-      {!supabaseConfigured && !message && !compact && (
-        <p className="mt-2 max-w-52 text-[11px] leading-snug text-zinc-500">
-          Live mode needs Supabase credentials in .env
-        </p>
-      )}
-    </div>
-  );
-}
-
 export default function AppShell({
-  mode,
-  supabaseConfigured,
+  dataAvailable,
   children,
 }: {
-  mode: DataMode;
-  supabaseConfigured: boolean;
+  /** false when the database could not be read for this request */
+  dataAvailable: boolean;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -159,14 +85,6 @@ export default function AppShell({
               </Link>
             ))}
           </nav>
-          <div className="mt-auto px-6 py-5">
-            <div>
-              <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-600">Data source</div>
-              <div className="mt-2">
-                <ModeSwitch mode={mode} supabaseConfigured={supabaseConfigured} />
-              </div>
-            </div>
-          </div>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -193,14 +111,27 @@ export default function AppShell({
                 Abia State Dashboard
               </span>
             </Link>
-            <div className="flex items-center gap-2">
-              <ThemeMenu />
-              <ModeSwitch mode={mode} supabaseConfigured={supabaseConfigured} compact />
-            </div>
+            <ThemeMenu />
           </header>
 
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-5 sm:px-6 lg:pb-12 lg:pt-6">
-            {children}
+            {dataAvailable ? (
+              children
+            ) : (
+              // The database could not be read. Say so plainly instead of
+              // rendering pages of empty states that would read as "nothing reported".
+              <div role="status" className="mx-auto mt-16 max-w-xl text-center">
+                <h1 className="display text-2xl font-medium text-zinc-900 dark:text-zinc-50">
+                  Data temporarily unavailable
+                </h1>
+                <p className="mt-3 text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  {DATA_UNAVAILABLE_MESSAGE}
+                </p>
+                <p className="mt-2 text-sm leading-relaxed text-zinc-500">
+                  No figures are shown until the official data can be read.
+                </p>
+              </div>
+            )}
           </main>
         </div>
 
@@ -221,7 +152,7 @@ export default function AppShell({
             </Link>
           ))}
         </nav>
-        <AiChatWidget mode={mode} />
+        <AiChatWidget dataAvailable={dataAvailable} />
       </div>
     </TopBarProvider>
   );

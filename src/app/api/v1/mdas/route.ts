@@ -1,4 +1,4 @@
-import { apiError, apiJson, apiOptions, publicOrigin } from "@/lib/api-http";
+import { apiJson, apiLoadError, apiOptions, publicOrigin } from "@/lib/api-http";
 import { loadPublicSnapshot, publicMeta } from "@/lib/public-data";
 
 /** Ministries, departments and agencies, with their sector and ids. */
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
       };
     });
     return apiJson({ ...publicMeta(snapshot), count: mdas.length, mdas }, { cache: true });
-  } catch {
-    return apiError(500, "server_error", "The MDAs could not be loaded.");
+  } catch (err) {
+    return apiLoadError(err, "The MDAs could not be loaded.");
   }
 }

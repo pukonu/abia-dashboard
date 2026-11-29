@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getDataMode } from "@/lib/data-mode";
 import { collectedAt, resultLocationError } from "@/lib/indicator-collection";
 import { isFrequency } from "@/lib/indicator-frequency";
 import {
@@ -31,15 +30,11 @@ import { isProvisionalPeriodId, provisionalStartDate } from "@/lib/time-period";
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-/** Signed in, live mode and a service-role client — plus the caller's role. */
+/** Signed in and a service-role client — plus the caller's role. */
 async function requireWriter(backTo: string): Promise<{ admin: SupabaseClient; access: ManageAccess }> {
   const access = await getManageAccess();
   if (!access) {
     redirect(`/login?next=${encodeURIComponent(backTo)}`);
-  }
-  const mode = await getDataMode();
-  if (mode !== "live") {
-    redirect(`${backTo}?err=${encodeURIComponent("You are viewing demo data. Switch to Live mode (sidebar) to save real data.")}`);
   }
   const admin = getAdminClient();
   if (!admin) {
@@ -79,10 +74,6 @@ async function getInlineResultWriter(): Promise<{
   }
   if (!canEnterResults(access)) {
     return { error: "Your account has view-only access." };
-  }
-  const mode = await getDataMode();
-  if (mode !== "live") {
-    return { error: "You are viewing demo data. Switch to Live mode to save real data." };
   }
   const admin = getAdminClient();
   if (!admin) {

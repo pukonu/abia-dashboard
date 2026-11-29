@@ -1,4 +1,4 @@
-import { apiError, apiJson, apiOptions, publicOrigin } from "@/lib/api-http";
+import { apiJson, apiLoadError, apiOptions, publicOrigin } from "@/lib/api-http";
 import { loadPublicSnapshot, publicMeta, publicSectors, publicState } from "@/lib/public-data";
 
 /** The state composite score and every sector's score. */
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
       },
       { cache: true }
     );
-  } catch {
-    return apiError(500, "server_error", "The sector scores could not be loaded.");
+  } catch (err) {
+    return apiLoadError(err, "The sector scores could not be loaded.");
   }
 }

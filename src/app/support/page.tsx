@@ -193,10 +193,10 @@ export default function SupportPage() {
                   figure covers. The home page shows the most recent period across all indicators.
                 </p>
               </Question>
-              <Question q="The page says “sample figures”. What does that mean?">
+              <Question q="The page says the data is temporarily unavailable. What does that mean?">
                 <p>
-                  The dashboard could not reach its database and is showing example data so the pages still open.
-                  Those numbers are not real. Reload after a few minutes.
+                  The dashboard could not reach its database, so it shows no figures at all rather than risk
+                  showing wrong ones. Nothing has been lost. Reload after a few minutes.
                 </p>
               </Question>
               <Question q="I think a figure is wrong.">

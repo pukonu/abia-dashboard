@@ -166,12 +166,12 @@ export function PageOpener({ stamp, title, lede }: { stamp: string; title: strin
 
 export default function PublicSite({
   active,
-  sample = false,
+  unavailable = false,
   children,
 }: {
   active: PublicPage;
-  /** true when the live database could not be read and example figures are shown */
-  sample?: boolean;
+  /** true when the database could not be read, so the page has no figures to show */
+  unavailable?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -223,14 +223,14 @@ export default function PublicSite({
         </div>
       </header>
 
-      {sample && (
+      {unavailable && (
         <div
           role="status"
           className="border-b border-amber-300 bg-amber-100 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
         >
           <div className={`${container} py-3 text-sm`}>
-            <span className="font-semibold">These are sample figures, not official results.</span> The live database
-            could not be reached, so the dashboard is showing example data. Please check back shortly.
+            <span className="font-semibold">The dashboard&rsquo;s data is temporarily unavailable.</span> Please try
+            again shortly. No figures are shown until the official data can be read.
           </div>
         </div>
       )}

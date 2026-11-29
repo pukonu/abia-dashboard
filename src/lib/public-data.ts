@@ -1,4 +1,4 @@
-import { loadDashboardData } from "./datasource";
+import { DataUnavailableError, loadDashboardData } from "./datasource";
 import { indicatorFrequency } from "./indicator-frequency";
 import { computeDashboard, ratingFor, type Computed, type IndicatorComputed, type SeriesPoint } from "./scoring";
 import type { DashboardData, TimePeriod } from "./types";
@@ -15,21 +15,22 @@ import type { DashboardData, TimePeriod } from "./types";
 export interface PublicSnapshot {
   data: DashboardData;
   c: Computed;
-  /** false when the live database could not be read and sample data is shown */
-  live: boolean;
 }
 
-/** Always reads live data, ignoring the visitor's demo/live cookie. */
+/**
+ * Reads the database for the open data API. Throws `DataUnavailableError`
+ * when it cannot be read, so a route answers 503 instead of returning empty
+ * lists that would look like "nothing has been reported".
+ */
 export async function loadPublicSnapshot(): Promise<PublicSnapshot> {
-  const data = await loadDashboardData({ forceLive: true });
-  return { data, c: computeDashboard(data), live: data.mode === "live" };
+  const data = await loadDashboardData();
+  if (!data.available) throw new DataUnavailableError();
+  return { data, c: computeDashboard(data) };
 }
 
 export function publicMeta(snapshot: PublicSnapshot) {
   return {
     generated_at: new Date().toISOString(),
-    /** true = these are example figures, not official results */
-    sample_data: !snapshot.live,
     latest_period_end: latestDataDate(snapshot.c),
   };
 }

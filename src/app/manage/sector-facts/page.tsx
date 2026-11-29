@@ -1,4 +1,4 @@
-import { DemoModeNotice, Flash } from "@/components/forms";
+import { Flash } from "@/components/forms";
 import RecordFormModal from "@/components/manage/RecordFormModal";
 import { CardList, Crumbs, EmptyState, PageHeader } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
@@ -16,7 +16,7 @@ export default async function ManageSectorFactsPage({
   const { msg, err } = await searchParams;
   await requireSuperAdmin("/manage/sector-facts");
   const data = await loadDashboardData();
-  const disabled = data.mode !== "live";
+  const disabled = !data.available;
   const sectorName = (id: string) => data.sectors.find((sector) => sector.id === id)?.name ?? "Unknown sector";
   const fields: FieldSpec[] = [
     {
@@ -60,7 +60,6 @@ export default async function ManageSectorFactsPage({
         }
       />
       <Flash msg={msg} err={err} />
-      <DemoModeNotice show={disabled} />
 
       {data.sectorFacts.length === 0 ? (
         <EmptyState>No manual sector facts yet. Add one to enrich a sector landing page.</EmptyState>

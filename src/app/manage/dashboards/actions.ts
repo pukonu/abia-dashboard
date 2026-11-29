@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getDataMode } from "@/lib/data-mode";
 import { canManageFramework, getManageAccess, requireSuperAdmin, SUPER_ADMIN_ONLY } from "@/lib/manage-access";
 import { getAdminClient } from "@/lib/supabase-admin";
 import type { DashboardChartType, DashboardScope } from "@/lib/types";
@@ -17,10 +16,6 @@ const CHART_TYPES: DashboardChartType[] = ["trend", "bar", "radar", "stat", "pie
 async function requireAdmin(backTo: string): Promise<SupabaseClient> {
   // Custom dashboards are part of the framework: Super Admins only.
   await requireSuperAdmin(backTo);
-  const mode = await getDataMode();
-  if (mode !== "live") {
-    redirect(`${backTo}?err=${encodeURIComponent("You are viewing demo data. Switch to Live mode (sidebar) to save real data.")}`);
-  }
   const admin = getAdminClient();
   if (!admin) {
     redirect(`${backTo}?err=${encodeURIComponent("SUPABASE_SERVICE_ROLE_KEY is not set in .env — writes are disabled.")}`);
@@ -32,10 +27,6 @@ async function getInlineAdmin(): Promise<{ admin?: SupabaseClient; error?: strin
   const access = await getManageAccess();
   if (!access) return { error: "Please sign in to manage dashboards." };
   if (!canManageFramework(access)) return { error: SUPER_ADMIN_ONLY };
-  const mode = await getDataMode();
-  if (mode !== "live") {
-    return { error: "You are viewing demo data. Switch to Live mode to save real dashboards." };
-  }
   const admin = getAdminClient();
   if (!admin) return { error: "SUPABASE_SERVICE_ROLE_KEY is not set in .env — writes are disabled." };
   return { admin };

@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { DemoModeNotice, Flash } from "@/components/forms";
+import { Flash } from "@/components/forms";
 import { DATASET_ICONS } from "@/components/manage/dataset-icons";
 import RecordFormModal from "@/components/manage/RecordFormModal";
 import StatCard from "@/components/manage/StatCard";
@@ -28,7 +28,7 @@ export default async function DatasetPage({
   if (!spec) notFound();
 
   const data = await loadDashboardData();
-  const live = data.mode === "live";
+  const live = data.available;
   const rows = spec.list(data);
   const tab = rawTab === "records" ? "records" : "overview";
   const create = createRecord.bind(null, spec.slug);
@@ -59,7 +59,6 @@ export default async function DatasetPage({
         }
       />
       <Flash msg={msg} err={err} />
-      <DemoModeNotice show={!live} />
 
       <Tabs
         active={tab}

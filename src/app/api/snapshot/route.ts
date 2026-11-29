@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { loadDashboardData } from "@/lib/datasource";
+import { DATA_UNAVAILABLE_MESSAGE } from "@/lib/types";
 
 /**
  * Full live dashboard snapshot in one response — the "en masse" endpoint
@@ -23,8 +24,18 @@ export async function OPTIONS() {
 
 export async function GET() {
   try {
-    const data = await loadDashboardData({ forceLive: true });
-    return NextResponse.json(data, {
+    const { available, ...data } = await loadDashboardData();
+    if (!available) {
+      // Never hand the phone apps an empty snapshot: they would overwrite
+      // their offline copy with nothing. A 503 makes them keep what they have.
+      return NextResponse.json(
+        { error: DATA_UNAVAILABLE_MESSAGE },
+        { status: 503, headers: { ...CORS_HEADERS, "Cache-Control": "no-store", "Retry-After": "120" } }
+      );
+    }
+    // `mode` and `supabaseConfigured` are part of the payload the PWA and the
+    // native app check before accepting a snapshot (they require mode "live").
+    return NextResponse.json({ ...data, mode: "live", supabaseConfigured: true }, {
       headers: {
         ...CORS_HEADERS,
         // Small shared cache so a fleet of devices syncing at once doesn't

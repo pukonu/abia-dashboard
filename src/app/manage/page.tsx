@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { DemoModeNotice } from "@/components/forms";
 import { DatasetIcon } from "@/components/manage/dataset-icons";
 import StatCard from "@/components/manage/StatCard";
 import { PageHeader, SectionTitle } from "@/components/ui";
@@ -53,7 +52,6 @@ export default async function ManagePage() {
         title="Management console"
         subtitle="Configure the measurement framework, maintain government structure, and record performance data."
       />
-      <DemoModeNotice show={data.mode !== "live"} />
 
       <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard

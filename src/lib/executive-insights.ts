@@ -71,7 +71,7 @@ export function stateExecutiveStats(data: DashboardData, c: Computed): Executive
     {
       label: "Recorded results",
       value: fmt(resultRows),
-      caption: "Individual values currently powering the demo and live dashboards.",
+      caption: "Individual values currently powering the dashboards.",
     },
   ];
 }

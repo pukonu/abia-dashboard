@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { DemoModeNotice, Flash } from "@/components/forms";
+import { Flash } from "@/components/forms";
 import SectorDashboardEntry from "@/components/manage/SectorDashboardEntry";
 import { ActionLink, Crumbs, PageHeader } from "@/components/ui";
 import { loadDashboardData } from "@/lib/datasource";
@@ -18,7 +18,7 @@ export default async function SectorDashboardDataPage({
   const { msg, err, sector: sectorParam } = await searchParams;
   await requireResultEntryAccess("/manage/sector-dashboard");
   const data = await loadDashboardData();
-  const live = data.mode === "live";
+  const live = data.available;
 
   const health = data.sectors.find((s) => s.slug === "health");
   const initialSectorId =
@@ -82,7 +82,6 @@ export default async function SectorDashboardDataPage({
         }
       />
       <Flash msg={msg} err={err} />
-      <DemoModeNotice show={!live} />
 
       <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-950">
         <p className="font-medium">How to use this page</p>

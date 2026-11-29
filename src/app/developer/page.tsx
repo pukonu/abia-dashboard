@@ -134,9 +134,9 @@ export default function DeveloperPage() {
               </p>
               <Code label="Request">{`curl ${BASE_URL}/sectors`}</Code>
               <p>
-                Every response says when it was generated and carries <Mono>sample_data</Mono>. If that is{" "}
-                <Mono>true</Mono>, the live database could not be read and the figures are examples: do not
-                publish or act on them.
+                Every response says when it was generated. If the dashboard cannot read its database, the API
+                answers <Mono>503</Mono> with the code <Mono>data_unavailable</Mono> and no figures: wait and
+                try again, and never treat that answer as &ldquo;nothing reported&rdquo;.
               </p>
             </Part>
 
@@ -169,7 +169,6 @@ export default function DeveloperPage() {
               <Code label="Example: one sector's indicators">{`curl "${BASE_URL}/indicators?sector=health"`}</Code>
               <Code label="Response (shortened)">{`{
   "generated_at": "2026-11-29T09:14:02.000Z",
-  "sample_data": false,
   "latest_period_end": "2026-10-31",
   "count": 42,
   "indicators": [

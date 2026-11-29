@@ -1,4 +1,4 @@
-import { apiError, apiJson, apiOptions, publicOrigin } from "@/lib/api-http";
+import { apiError, apiJson, apiLoadError, apiOptions, publicOrigin } from "@/lib/api-http";
 import { loadPublicSnapshot, publicIndicatorDetail, publicMeta } from "@/lib/public-data";
 
 /** One published indicator: definition, full time series and LGA breakdown. */
@@ -18,7 +18,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       return apiError(404, "unknown_indicator", "There is no published indicator with that id.");
     }
     return apiJson({ ...publicMeta(snapshot), indicator }, { cache: true });
-  } catch {
-    return apiError(500, "server_error", "The indicator could not be loaded.");
+  } catch (err) {
+    return apiLoadError(err, "The indicator could not be loaded.");
   }
 }
