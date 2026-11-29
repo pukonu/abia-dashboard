@@ -221,6 +221,13 @@ Amazon SES, API v2 `SendEmail`, through the AWS SDK for JavaScript v3
 (`src/lib/email.ts`). One message goes to each subscriber, and a failure for
 one address is reported without stopping the rest.
 
+Each digest carries `List-Unsubscribe` and `List-Unsubscribe-Post` headers
+pointing at the subscriber's own `/api/digest/unsubscribe?token=…` link, so
+mail clients can show their "Unsubscribe" button. That route unsubscribes on
+both GET (the link in the email) and POST (one-click, RFC 8058). The link is
+built from `NEXT_PUBLIC_APP_URL`, which must be the public `https://` address
+in production.
+
 ### Settings
 
 | Where it runs | Credentials | Region |

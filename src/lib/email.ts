@@ -76,6 +76,11 @@ export type EmailMessage = {
   html: string;
   text: string;
   attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>;
+  /**
+   * https URL that unsubscribes this recipient on both GET and POST. Sets the
+   * List-Unsubscribe and List-Unsubscribe-Post (RFC 8058 one-click) headers.
+   */
+  unsubscribeUrl?: string;
 };
 
 /** Build the SES v2 SendEmail request. Pure: no network, no credentials. */
@@ -90,6 +95,14 @@ export function buildSendEmailInput(opts: EmailMessage): SendEmailCommandInput {
           Text: { Data: opts.text, Charset: "UTF-8" },
           Html: { Data: opts.html, Charset: "UTF-8" },
         },
+        ...(opts.unsubscribeUrl
+          ? {
+              Headers: [
+                { Name: "List-Unsubscribe", Value: `<${opts.unsubscribeUrl}>` },
+                { Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click" },
+              ],
+            }
+          : {}),
         ...(opts.attachments?.length
           ? {
               Attachments: opts.attachments.map((a) => ({

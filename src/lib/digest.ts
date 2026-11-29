@@ -266,6 +266,7 @@ export async function sendWeeklyDigest(options?: {
       html,
       text,
       attachments: [{ filename, content: pdf, contentType: "application/pdf" }],
+      unsubscribeUrl,
     });
 
     if (!result.ok) {
