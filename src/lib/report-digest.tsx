@@ -378,7 +378,8 @@ function IndicatorTable({ items, second }: { items: IndicatorComputed[]; second:
             {fmtValue(i.latest?.nigeria ?? null, i.indicator.unit)}
           </Text>
           <Text style={{ width: "12%", textAlign: "right", color: MUTED, paddingRight: 10 }}>
-            {fmtValue(i.latest?.target ?? null, i.indicator.unit)}
+            {/* A period's own target wins; otherwise the indicator's standing target. */}
+            {fmtValue(i.latest?.target ?? i.indicator.target_value ?? null, i.indicator.unit)}
           </Text>
           <Bar score={i.score} width="16%" />
           <Text style={[s.bold, { width: "8%", textAlign: "right", color: toneFor(i.score) }]}>
@@ -429,6 +430,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
 
   const { label: week, issued } = digestWeek();
   const stateIndicators = c.indicators.filter((i) => i.reportsAtState).length;
+  const scoredIndicators = c.indicators.filter((i) => i.reportsAtState && i.score != null).length;
   const sectorPairs = c.data.sectors.map((sec) => ({
     sector: sec,
     pair: c.sectorScores.get(sec.id) ?? { score: null, prevScore: null },
@@ -444,7 +446,7 @@ export function WeeklyDigestReport({ c }: { c: Computed }) {
       note: delta(c.stateScore) == null ? "no previous period to compare with" : "points against the previous period",
     },
     { value: `${meeting} of ${scoredSectors.length}`, note: `scored sectors at ${MEETS} or above` },
-    { value: String(stateIndicators), note: "state indicators scored against target" },
+    { value: `${scoredIndicators} of ${stateIndicators}`, note: "state indicators scored against target" },
   ];
 
   return (
